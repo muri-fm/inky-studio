@@ -43,6 +43,18 @@ $(document).ready(() => {
         var fileId = parseInt(fileIdStr);
         events.clickFileId(fileId);
     });
+        $fileNavWrapper.on("click", ".hearth-set-main-btn", function(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            var fileId = parseInt($(event.currentTarget).attr("data-file-id"));
+            if (events.setMainFileId) events.setMainFileId(fileId);
+        });
+        $knotStichNavWrapper.on("click", ".hearth-play-knot-btn", function(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            var knotName = $(event.currentTarget).attr("data-knot");
+            if (events.playKnot) events.playKnot(knotName);
+        });
     $knotStichNavWrapper.on("click", ".nav-group-item", function(event) {
         // Any clicked navigation item should become highlighted
         event.preventDefault();
@@ -157,9 +169,11 @@ function setKnots(mainInk){
         var extraClass = "knot"
         if (symbol.isfunc) foundFunctions = true; else foundContent = true;
         var icon = symbol.isfunc ? "ink-icon icon-function-scaled" : "ink-icon icon-knot-scaled"
+        var playBtn = symbol.isfunc ? "" : `<button class="hearth-play-knot-btn" title="Playtest from this knot" data-knot="${symbol.name}">▶</button>`;
         var items = `<span class="nav-group-item ${extraClass}" row = "${symbol.row}">
         <span class="icon ${icon}"></span>
                 <span class="filename">${symbol.name}</span>
+                ${playBtn}
             </span>`;
         //If the knot has any symbols inside of it.
         if (symbol.innerSymbols){
@@ -279,6 +293,7 @@ function setFiles(mainInk, allFiles) {
             items = items + `<span class="nav-group-item ${extraClass}" data-file-id="${file.id}">
             <span class="icon icon-doc-text"></span>
             <span class="filename">${name}</span>
+            <button class="hearth-set-main-btn" title="Set as Main Ink File" data-file-id="${file.id}">Main</button>
             </span>`;
         });
 

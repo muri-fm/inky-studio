@@ -117,6 +117,14 @@ var inkHighlightRules = function() {
             }]
         }, {
             token: [
+                "comment.line.double-slash.js",
+                "hearth-meta.key",
+                "hearth-meta.punct",
+                "hearth-meta.value"
+            ],
+            regex: /^(\s*\/\/\s*)(@[A-Za-z0-9_]+)(:)(.*)$/
+        }, {
+            token: [
                 "punctuation.definition.comment.json",
                 "comment.line.double-slash.js"
             ],
@@ -456,26 +464,87 @@ var inkHighlightRules = function() {
             }]
         }],
         "#tags": [{
-            // e.g. #tag should be highlighted
+            token: "tag.hearth-timing",
+            regex: /#(?:dur|pause|voice_offset|timer|choice_delay):[^\s#\[\]\/]+/
+        }, {
+            token: "tag.hearth-cam",
+            regex: /#(?:cam|blend|cam_offset):[^\s#\[\]\/]+/
+        }, {
+            token: "tag.hearth-event",
+            regex: /#(?:(?:somatic|event|timeout|immediate|skip):[^\s#\[\]\/]+|sub\b)/
+        }, {
+            token: "tag.hearth-story",
+            regex: /#(?:tag|cond|affection|item|qty|consume|silence|task):[^\s#\[\]\/]+/
+        }, {
+            token: "tag.hearth-id",
+            regex: /#id:[^\s#\[\]\/]+/
+        }, {
             token: "tag",
-
-            // End of tag condition: Note that it's very hard to get
-            // this exactly right because because you can do both:
-            //
-            //   1. # {blue|red|green} {one|two}      
-            //   2. {red #red|blue #blue|green #green} 
-            //
-            // So we can't have "{" or "}" signify the end of a tag
-            // since that would break the most common case (1), but
-            // the compromise is that it breaks the less usual case (2).
-            // (Maybe there's a way to handle this with Ace's push/pop
-            //  state/stack based system? I never fully understood how
-            //  it works!)
-            //
-            // Right now we simply assume that tags are always at the
-            // of a line unless they're in a choice, in which case we
-            // stop parsing the tag at "[" or "]".
-            regex: /#[^\[\]$]+/
+            regex: /#[^\s#\[\]\/]*/
+        }],
+        "#hearthSlug": [{
+            regex: /^(\s*)(\[)([^\]]+)(\])/,
+            token: [
+                "",
+                "hearth-slug.punct",
+                "hearth-slug",
+                "hearth-slug.punct"
+            ]
+        }],
+        "#hearthDialogue": [{
+            regex: /^(\s*)(HENRY)(:)/,
+            token: ["", "hearth-speaker.henry", "hearth-speaker.colon"],
+            push: "#hearthDialogueLine"
+        }, {
+            regex: /^(\s*)(ELENA)(:)/,
+            token: ["", "hearth-speaker.elena", "hearth-speaker.colon"],
+            push: "#hearthDialogueLine"
+        }, {
+            regex: /^(\s*)(SOPHIE)(:)/,
+            token: ["", "hearth-speaker.sophie", "hearth-speaker.colon"],
+            push: "#hearthDialogueLine"
+        }, {
+            regex: /^(\s*)(CLAIRE)(:)/,
+            token: ["", "hearth-speaker.claire", "hearth-speaker.colon"],
+            push: "#hearthDialogueLine"
+        }, {
+            regex: /^(\s*)(THE_OLD_MAN|OLD_MAN)(:)/,
+            token: ["", "hearth-speaker.oldman", "hearth-speaker.colon"],
+            push: "#hearthDialogueLine"
+        }, {
+            regex: /^(\s*)([A-Z][A-Z0-9_ ]{0,30})(:)/,
+            token: ["", "hearth-speaker.other", "hearth-speaker.colon"],
+            push: "#hearthDialogueLine"
+        }],
+        "#hearthDialogueLine": [{
+            token: "hearth-dialogue",
+            regex: /$/,
+            next: "pop"
+        }, {
+            include: "#escapes"
+        }, {
+            include: "#comments"
+        }, {
+            include: "#mixedContent"
+        }, {
+            defaultToken: "hearth-dialogue"
+        }],
+        "#hearthProse": [{
+            token: "hearth-prose",
+            regex: /^(?!\s*(?:=|[\*\+]|->|<-|-(?!>)|\/\/|\/\*|~|\{|\}|\[|#|<>|(?:VAR|CONST|LIST|INCLUDE|EXTERNAL|TODO)\b|[A-Z][A-Z0-9_ ]{0,30}:))(\s*\S)/,
+            push: [{
+                token: "hearth-prose",
+                regex: /$/,
+                next: "pop"
+            }, {
+                include: "#escapes"
+            }, {
+                include: "#comments"
+            }, {
+                include: "#mixedContent"
+            }, {
+                defaultToken: "hearth-prose"
+            }]
         }],
         "#inlineContent": [{ 
             include: "#inlineConditional"
@@ -519,9 +588,15 @@ var inkHighlightRules = function() {
         }, {
             include: "#logicLine"
         }, {
+            include: "#hearthSlug"
+        }, {
+            include: "#hearthDialogue"
+        }, {
             include: "#mixedContent"
         }, {
             include: "#customInstruction"
+        }, {
+            include: "#hearthProse"
         }],
 
         // This will be added when overriden in project settings

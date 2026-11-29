@@ -155,7 +155,7 @@ function compile(compileInstruction, requester) {
             return;
         }
 
-        var lines = stdoutTextBuffer.split('\n');
+        var lines = stdoutTextBuffer.replace(/\}\s*\{/g, "}\n{").split('\n');
         stdoutTextBuffer = ""; //we have enough : clear the buffer.
 
         for(var i=0; i<lines.length; ++i) {

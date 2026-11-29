@@ -26,6 +26,10 @@ const InkProject = require("./inkProject.js").InkProject;
 const NavHistory = require("./navHistory.js").NavHistory;
 const GotoAnything = require("./goto.js").GotoAnything;
 const i18n = require("./i18n.js");
+const { HearthPlayer } = require("./hearth/hearthPlayer.js");
+const { initHearthStudio } = require("./hearth/hearthController.js");
+
+const HearthStudio = initHearthStudio({ InkProject, EditorView, LiveCompiler, NavView });
 
 InkProject.setEvents({
     "newProject": (project) => {
@@ -36,6 +40,7 @@ InkProject.setEvents({
         NavView.setMainInkFilename(filename);
         NavHistory.reset();
         NavHistory.addStep();
+        HearthStudio.notifyActiveFileChanged(project.activeInkFile);
     },
     "didSave": () => {
         var activeInk = InkProject.currentProject.activeInkFile;
@@ -52,6 +57,7 @@ InkProject.setEvents({
         setImmediate(() => EditorView.setErrors(fileIssues));
         NavView.updateCurrentKnot(inkFile, EditorView.getCurrentCursorPos());
         NavHistory.addStep();
+        HearthStudio.notifyActiveFileChanged(inkFile);
     }
 });
 
@@ -85,24 +91,27 @@ NavHistory.setEvents({
 
 LiveCompiler.setEvents({
     resetting: (sessionId) => {
-        
+        HearthPlayer.clearCommittedSegmentsForFreshCompile();
+        HearthPlayer.resetSession(sessionId);
     },
     compileComplete: (sessionId) => {
-        PlayerView.prepareForNewPlaythrough(sessionId);
+        HearthPlayer.clearCommittedSegmentsForFreshCompile();
+        HearthPlayer.resetSession(sessionId);
         EditorView.clearErrors();
         ToolbarView.clearIssueSummary();
     },
     selectIssue: gotoIssue,
     textAdded: (text) => {
-        PlayerView.addTextSection(text);
+        HearthPlayer.ingestText(text);
     },
     tagsAdded: (tags) => {
-        PlayerView.addTags(tags);
+        HearthPlayer.ingestTags(tags);
     },
     choiceAdded: (choice, isLatestTurn) => {
         if( isLatestTurn ) {
-            PlayerView.addChoice(choice, () => {
-                LiveCompiler.choose(choice)
+            HearthPlayer.ingestChoice(choice, () => {
+                HearthPlayer.resetSession(choice.sourceSessionId);
+                LiveCompiler.choose(choice);
             });
         }
     },
@@ -125,11 +134,7 @@ LiveCompiler.setEvents({
 
             // Finished evaluating expressions? End of this turn.
             if( expressionIdx >= ExpressionWatchView.numberOfExpressions() ) {
-                if( replaying ) {
-                    PlayerView.addHorizontalDivider();
-                } else {
-                    PlayerView.contentReady();
-                }
+                HearthPlayer.finalizeTurn(replaying);
                 doneCallback();
                 return;
             }
@@ -146,10 +151,10 @@ LiveCompiler.setEvents({
         tryEvaluateNextExpression();
     },
     replayComplete: (sessionId) => {
-        PlayerView.showSessionView(sessionId);
     },
     storyCompleted: () => {
-        PlayerView.addTerminatingMessage(i18n._("End of story"), "end");
+        HearthPlayer.markStoryEnded();
+        HearthPlayer.finalizeTurn(false);
     },
     exitDueToError: () => {
         // No need to do anything - errors themselves being displayed are enough
@@ -228,6 +233,10 @@ EditorView.setEvents({
     "change": () => {
         LiveCompiler.setEdited();
         NavView.setKnots(InkProject.currentProject.activeInkFile);
+        HearthStudio.notifyEditorTextChanged();
+    },
+    "scrubLine": (row, lineText) => {
+        HearthStudio.handleEditorLineScrub(row, lineText);
     },
     "jumpToSymbol": (symbolName, contextPos) => {
         var foundSymbol = InkProject.currentProject.findSymbol(symbolName, contextPos);
@@ -273,10 +282,13 @@ ToolbarView.setEvents({
     navigateForward: () => NavHistory.forward(),
     selectIssue: gotoIssue,
     stepBack: () => {
-        PlayerView.previewStepBack();
         LiveCompiler.stepBack();
     },
-    rewind:   () => { LiveCompiler.rewind(); },
+    rewind:   () => {
+        HearthPlayer.clearPreservedPosition();
+        LiveCompiler.clearStartKnot();
+        LiveCompiler.rewind();
+    },
     didSetTitle: (title) => {
         if( process.platform == "win32" ) {
             ipc.send("set-native-window-title", title);
@@ -289,6 +301,12 @@ NavView.setEvents({
         var inkFile = InkProject.currentProject.inkFileWithId(fileId);
         InkProject.currentProject.showInkFile(inkFile);
         NavHistory.addStep();
+    },
+    setMainFileId: (fileId) => {
+        HearthStudio.setFileAsMainById(fileId);
+    },
+    playKnot: (knotName) => {
+        HearthStudio.playSpecificKnot(knotName);
     },
     addInclude: (filename, addToMainInk) => {
 

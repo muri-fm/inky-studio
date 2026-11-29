@@ -24,6 +24,8 @@ editor.setShowPrintMargin(false);
 editor.setOptions({
     enableBasicAutocompletion: true, // defaults only, will be overriden by setAutoCompleteDisabled
     enableLiveAutocompletion: true,
+    fontFamily: "'Cascadia Mono', 'Cascadia Code', Consolas, monospace",
+    fontSize: "13.5px",
 });
 editor.on("change", () => {
     events.change();
@@ -70,6 +72,41 @@ function tryClickCodeLink(event) {
         var targetPath = searchToken.value;
         events.jumpToSymbol(targetPath, pos);
         return;
+    }
+
+    if( events.scrubLine ) {
+        var lineText = editor.session.getLine(pos.row);
+        events.scrubLine(pos.row, lineText);
+    }
+}
+
+editor.on("guttermousedown", function(e) {
+    var target = e.domEvent.target;
+    if (target.className.indexOf("ace_gutter-cell") === -1) return;
+    var row = e.getDocumentPosition().row;
+    if (events.scrubLine) {
+        e.stop();
+        var lineText = editor.session.getLine(row);
+        events.scrubLine(row, lineText);
+    }
+});
+
+var activeLyricMarkerId = null;
+function highlightPlayingLine(rowZeroIndexed) {
+    var session = editor.getSession();
+    if (activeLyricMarkerId !== null) {
+        session.removeMarker(activeLyricMarkerId);
+        activeLyricMarkerId = null;
+    }
+    if (rowZeroIndexed === null || rowZeroIndexed === undefined || rowZeroIndexed < 0) return;
+    activeLyricMarkerId = session.addMarker(
+        new Range(rowZeroIndexed, 0, rowZeroIndexed, 1),
+        "hearth-active-lyric-line",
+        "fullLine",
+        false
+    );
+    if (!editor.isFocused()) {
+        editor.scrollToLine(rowZeroIndexed, true, true, function() {});
     }
 }
 
@@ -189,4 +226,6 @@ exports.EditorView = {
             enableLiveAutocompletion: !autoCompleteDisabled
         });
     },
+    highlightPlayingLine: highlightPlayingLine,
+    getAceEditor: () => editor,
 };

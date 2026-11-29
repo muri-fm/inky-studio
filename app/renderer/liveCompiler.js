@@ -28,9 +28,11 @@ var project = null;
 var events = {};
 
 var compilerBusy = false;
+var overrideStartKnot = null;
 
 function setProject(p) {
     project = p;
+    overrideStartKnot = null;
 
     // Generate the namespace just once so it stays constant all the while the project/app is open
     // otherwise when the name changes, the temp folder could go out of sync
@@ -60,8 +62,16 @@ function buildCompileInstruction() {
     project.files.forEach((inkFile) => {
         // Add Ink Files with changes to be saved before the next compile
         // If we're running for the first time, add all because non of the files has been saved to tempInkPath
-        if( inkFile.compilerVersionDirty ) {
-            compileInstruction.updatedFiles[inkFile.relativePath()] = inkFile.getValue();
+        if( inkFile.compilerVersionDirty || inkFile === project.mainInk ) {
+            var content = inkFile.getValue();
+            if( inkFile === project.mainInk && overrideStartKnot ) {
+                if( /^\s*->\s*[A-Za-z0-9_]+/m.test(content) ) {
+                    content = content.replace(/^(\s*)->\s*[A-Za-z0-9_]+/m, `$1-> ${overrideStartKnot}`);
+                } else {
+                    content = `-> ${overrideStartKnot}\n` + content;
+                }
+            }
+            compileInstruction.updatedFiles[inkFile.relativePath()] = content;
             inkFile.compilerVersionDirty = false;
         }
     });
@@ -162,6 +172,13 @@ function choose(choice) {
 }
 
 function rewind() {
+    choiceSequence = [];
+    currentTurnIdx = -1;
+    reloadInklecateSession();
+}
+
+function playFromKnot(knotName) {
+    overrideStartKnot = knotName || null;
     choiceSequence = [];
     currentTurnIdx = -1;
     reloadInklecateSession();
@@ -412,6 +429,8 @@ exports.LiveCompiler = {
     getIssuesForFilename: (filename) => _.filter(issues, i => i.filename == filename),
     choose: choose,
     rewind: rewind,
+    playFromKnot: playFromKnot,
+    clearStartKnot: () => { overrideStartKnot = null; },
     stepBack: stepBack,
     getLocationInSource: getLocationInSource,
     getRuntimePathInSource: getRuntimePathInSource,
