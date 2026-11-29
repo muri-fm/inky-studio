@@ -1,6 +1,6 @@
-# Inky (Custom Studio Fork)
+# Inky Studio
 
-A fork of [inkle's Inky](https://github.com/inkle/inky) (`0.15.2`) built for writing and pacing narrative dialogue in ink. Adds a distraction-free screenplay/prose editor, a two-way visual node graph, and a timed playtester on top of the standard Inky compiler.
+A fork of [inkle's Inky](https://github.com/inkle/inky) (`0.15.2`) built for writing and pacing narrative dialogue in ink. Adds a custom-built screenplay/prose editor, a two-way visual node graph, and a timed playtester on top of the standard Inky compiler.
 
 ## What's added
 
