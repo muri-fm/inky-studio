@@ -1,5 +1,5 @@
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
-const { parseTags } = require("./hearthInkParser.js");
+const { parseTags, parseSlugLines, parseQuestInner } = require("./hearthInkParser.js");
 
 const SPEAKER_COLORS = {
     HENRY: "#9cb0cc",
@@ -61,10 +61,22 @@ function classifyRawLine(rawText) {
 
     const slugMatch = trimmed.match(/^\[([^\]]+)\]$/);
     if (slugMatch) {
+        const inner = slugMatch[1].trim();
+        if (/^QUEST\s*:/i.test(inner)) {
+            return {
+                kind: "quest",
+                speaker: null,
+                body: inner,
+                quest: parseQuestInner(inner),
+                rawText: trimmed,
+                tags: { kv: {}, flags: new Set(), rawTags: [] },
+            };
+        }
         return {
             kind: "slug",
             speaker: null,
-            body: slugMatch[1].trim(),
+            body: inner,
+            slugLines: parseSlugLines(inner),
             rawText: trimmed,
             tags: { kv: {}, flags: new Set(), rawTags: [] },
         };
@@ -101,7 +113,10 @@ function computeItemTimingMs(item, nextItem) {
     if (kv.dur !== undefined && parseFloat(kv.dur) > 0) {
         baseSec = parseFloat(kv.dur);
     } else if (item.kind === "slug") {
-        baseSec = 1.3;
+        baseSec = (item.slugLines && item.slugLines.length > 1) ? 1.8 : 1.3;
+    } else if (item.kind === "quest") {
+        const objCount = item.quest && item.quest.objectives ? item.quest.objectives.length : 0;
+        baseSec = 1.6 + objCount * 0.55;
     } else if (item.kind === "prose") {
         baseSec = Math.max(1.6, item.body.length / 22.0);
     } else {
@@ -428,7 +443,23 @@ function renderAllSegments() {
             const $row = $(`<div class="hl-line hl-${item.kind}" data-seg="${sIdx}" data-idx="${iIdx}"></div>`);
 
             if (item.kind === "slug") {
-                $row.append(`<div class="hl-slug-text">${escapeHtml(item.body)}</div>`);
+                const lines = item.slugLines && item.slugLines.length ? item.slugLines : [item.body];
+                const $slug = $(`<div class="hl-slug-text"></div>`);
+                $slug.append(`<div class="hl-slug-primary">${escapeHtml(lines[0] || "")}</div>`);
+                if (lines[1]) {
+                    $slug.append(`<div class="hl-slug-sub">${escapeHtml(lines[1])}</div>`);
+                }
+                $row.append($slug);
+            } else if (item.kind === "quest") {
+                const q = item.quest || parseQuestInner(item.body);
+                const objsHtml = (q.objectives || []).map(o => `<li>${escapeHtml(o)}</li>`).join("");
+                $row.append(`
+                    <div class="hl-quest-card">
+                        <div class="hl-quest-kicker">NEW QUEST</div>
+                        <div class="hl-quest-title">${escapeHtml(q.title || "Untitled Quest")}</div>
+                        ${objsHtml ? `<ul class="hl-quest-list">${objsHtml}</ul>` : ""}
+                    </div>
+                `);
             } else if (item.kind === "dialogue") {
                 const color = getSpeakerColor(item.speaker);
                 $row.append(`

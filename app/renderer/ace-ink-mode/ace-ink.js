@@ -482,6 +482,16 @@ var inkHighlightRules = function() {
             token: "tag",
             regex: /#[^\s#\[\]\/]*/
         }],
+        "#hearthQuest": [{
+            regex: /^(\s*)(\[)(QUEST\s*:)(.*)(\])/,
+            token: [
+                "",
+                "hearth-quest.punct",
+                "hearth-quest.badge",
+                "hearth-quest",
+                "hearth-quest.punct"
+            ]
+        }],
         "#hearthSlug": [{
             regex: /^(\s*)(\[)([^\]]+)(\])/,
             token: [
@@ -587,6 +597,8 @@ var inkHighlightRules = function() {
             include: "#endOfSection"
         }, {
             include: "#logicLine"
+        }, {
+            include: "#hearthQuest"
         }, {
             include: "#hearthSlug"
         }, {

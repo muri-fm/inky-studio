@@ -2,7 +2,7 @@ const $ = window.jQuery = require("../jquery-2.2.3.min.js");
 const { HearthPlayer } = require("./hearthPlayer.js");
 const { HearthGraph } = require("./hearthGraph.js");
 const { HearthWriter } = require("./hearthWriter.js");
-const { parseInkDocument } = require("./hearthInkParser.js");
+const { parseInkDocument, serializeSlugInner, serializeQuestInner } = require("./hearthInkParser.js");
 
 let localExtension = null;
 try {
@@ -200,7 +200,10 @@ function initHearthStudio({ InkProject, EditorView, LiveCompiler, NavView }) {
         },
         onScrubItem: (knotName, item) => {
             if (!item) return;
-            const rawLine = item.type === "dialogue" ? `${item.speaker}: ${item.text}` : (item.text || "");
+            let rawLine = item.text || "";
+            if (item.type === "dialogue") rawLine = `${item.speaker}: ${item.text}`;
+            else if (item.type === "slug") rawLine = `[${serializeSlugInner(item.text)}]`;
+            else if (item.type === "quest") rawLine = `[${serializeQuestInner(item.text)}]`;
             if (HearthPlayer.scrubByRawLineText(rawLine)) {
                 HearthWriter.highlightPlayingLine(knotName, item);
                 HearthGraph.setActivePlayingKnot(knotName);

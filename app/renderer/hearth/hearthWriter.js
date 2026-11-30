@@ -1,5 +1,12 @@
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
-const { parseInkDocument, serializeInkDocument } = require("./hearthInkParser.js");
+const {
+    parseInkDocument,
+    serializeInkDocument,
+    textToQuest,
+    questToText,
+    serializeSlugInner,
+    serializeQuestInner,
+} = require("./hearthInkParser.js");
 
 const KNOWN_SPEAKERS = ["HENRY", "ELENA", "SOPHIE", "CLAIRE", "THE_OLD_MAN", "INTERNAL"];
 
@@ -430,7 +437,28 @@ function renderDocument() {
             html += `<button type="button" class="hw-play-dot" title="Jump playtester here">▸</button>`;
 
             if (item.type === "slug") {
-                html += `<div class="hw-row-main"><textarea class="hw-input hw-slug-input" rows="1" spellcheck="true" placeholder="SCENE HEADING">${escapeHtml(item.text)}</textarea></div>`;
+                html += `<div class="hw-row-main"><textarea class="hw-input hw-slug-input" rows="1" spellcheck="true" placeholder="SCENE HEADING (Shift+Enter for line 2)">${escapeHtml(item.text)}</textarea></div>`;
+            } else if (item.type === "quest") {
+                const q = textToQuest(item.text);
+                const objsHtml = q.objectives.map((obj, oIdx) => `
+                    <div class="hw-quest-obj-row" data-oidx="${oIdx}">
+                        <span class="hw-quest-bullet">•</span>
+                        <input type="text" class="hw-quest-obj-input" value="${escapeHtml(obj)}" placeholder="Objective..." spellcheck="true">
+                        <button type="button" class="hw-quest-obj-del" title="Remove objective" tabindex="-1">×</button>
+                    </div>
+                `).join("");
+                html += `
+                    <div class="hw-row-main">
+                        <div class="hw-quest-box">
+                            <div class="hw-quest-head">
+                                <span class="hw-quest-badge">QUEST</span>
+                                <input type="text" class="hw-quest-title" value="${escapeHtml(q.title)}" placeholder="Quest title..." spellcheck="true">
+                            </div>
+                            <div class="hw-quest-objs">${objsHtml}</div>
+                            <button type="button" class="hw-quest-add-obj">+ objective</button>
+                        </div>
+                    </div>
+                `;
             } else if (item.type === "prose") {
                 html += `<div class="hw-row-main"><textarea class="hw-input hw-prose-input" rows="1" spellcheck="true" placeholder="Write action or beat prose...">${escapeHtml(item.text)}</textarea></div>`;
             } else {
@@ -481,6 +509,7 @@ function renderDocument() {
                 <button type="button" class="hw-add-btn" data-add="dialogue">+ line</button>
                 <button type="button" class="hw-add-btn" data-add="prose">+ prose</button>
                 <button type="button" class="hw-add-btn" data-add="slug">+ scene</button>
+                <button type="button" class="hw-add-btn" data-add="quest">+ quest</button>
                 <button type="button" class="hw-add-btn" data-add="choice">+ choice</button>
             </div>
         `;
@@ -531,6 +560,7 @@ function renderInspector() {
                         <option value="dialogue"${item.type === "dialogue" ? " selected" : ""}>dialogue</option>
                         <option value="prose"${item.type === "prose" ? " selected" : ""}>prose</option>
                         <option value="slug"${item.type === "slug" ? " selected" : ""}>scene</option>
+                        <option value="quest"${item.type === "quest" ? " selected" : ""}>quest</option>
                     </select>
                 </label>
                 ${item.type === "dialogue" ? `
@@ -658,11 +688,11 @@ function selectItem(kIdx, iIdx, focusTextarea = false, caretAtEnd = false) {
         const $row = $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"]`);
         $row.addClass("is-selected");
         if (focusTextarea) {
-            const ta = $row.find("textarea.hw-input")[0];
+            const ta = $row.find("textarea.hw-input, .hw-quest-title")[0];
             if (ta) {
                 ta.scrollIntoView({ block: "nearest" });
                 ta.focus();
-                if (caretAtEnd) {
+                if (caretAtEnd && typeof ta.setSelectionRange === "function") {
                     const len = ta.value.length;
                     ta.setSelectionRange(len, len);
                 }
@@ -746,7 +776,7 @@ function addBeatToSection(kIdx, type) {
     const newItem = {
         type,
         speaker: type === "dialogue" ? pickNextSpeaker(knot, insertIdx - 1) : undefined,
-        text: "",
+        text: type === "quest" ? "\n" : "",
         tags: { rawTags: [], kv: {}, flags: new Set() },
     };
     knot.items.splice(insertIdx, 0, newItem);
@@ -811,7 +841,8 @@ function buildDragGhostLabel(drag) {
     if (!item) return "";
     const raw = (item.text || "").trim();
     const snippet = raw.length > 44 ? raw.slice(0, 44) + "…" : raw;
-    if (item.type === "slug") return `[${snippet || "SCENE HEADING"}]`;
+    if (item.type === "slug") return `[${serializeSlugInner(item.text) || "SCENE HEADING"}]`;
+    if (item.type === "quest") return `[QUEST: ${textToQuest(item.text).title || "UNTITLED"}]`;
     if (item.type === "dialogue") return `${formatSpeakerDisplay(item.speaker)}: ${snippet || "…"}`;
     return snippet || "Prose beat";
 }
@@ -1221,7 +1252,6 @@ function mountWriter($parent) {
     });
 
     $docEl.on("input", ".hw-row textarea.hw-input", function () {
-        autoSizeTextarea(this);
         if (!currentDoc) return;
         const $row = $(this).closest(".hw-row");
         const kIdx = parseInt($row.attr("data-kidx"), 10);
@@ -1229,13 +1259,46 @@ function mountWriter($parent) {
         const knot = currentDoc.knots[kIdx];
         const item = knot && knot.items[iIdx];
         if (!item) return;
-        item.text = $(this).val().replace(/\r?\n/g, " ");
+
+        if (item.type === "slug") {
+            const rawLines = $(this).val().replace(/\r\n/g, "\n").split("\n");
+            const clamped = rawLines.length > 2 ? [rawLines[0], rawLines.slice(1).join(" ")].join("\n") : rawLines.join("\n");
+            if (clamped !== $(this).val()) $(this).val(clamped);
+            item.text = clamped;
+        } else {
+            item.text = $(this).val().replace(/\r?\n/g, " ");
+        }
+        autoSizeTextarea(this);
+
         const $durInput = $inspector.find("input[data-kv='dur']");
         if ($durInput.length && selection && selection.kind === "item" && selection.kIdx === kIdx && selection.iIdx === iIdx) {
             $durInput.attr("placeholder", `${estimateDuration(item.text)}s`);
         }
         scheduleCommit();
     });
+
+    function insertNewBeatAfter(knot, kIdx, iIdx, item) {
+        const nextType = item.type === "dialogue" ? "dialogue" : "prose";
+        const newItem = {
+            type: nextType,
+            speaker: nextType === "dialogue" ? pickNextSpeaker(knot, iIdx) : undefined,
+            text: "",
+            tags: { rawTags: [], kv: {}, flags: new Set() },
+        };
+        knot.items.splice(iIdx + 1, 0, newItem);
+        selection = { kind: "item", kIdx, iIdx: iIdx + 1 };
+        renderAll();
+        if ((item.text || "").trim()) commitNow();
+        selectItem(kIdx, iIdx + 1, true, false);
+    }
+
+    function syncQuestFromRow($row, item) {
+        const title = ($row.find(".hw-quest-title").val() || "").replace(/\r?\n/g, " ");
+        const objs = $row.find(".hw-quest-obj-input").map(function () {
+            return ($(this).val() || "").replace(/\r?\n/g, " ");
+        }).get();
+        item.text = questToText(title, objs);
+    }
 
     $docEl.on("keydown", ".hw-row textarea.hw-input", function (e) {
         if (!currentDoc) return;
@@ -1246,20 +1309,17 @@ function mountWriter($parent) {
         const item = knot && knot.items[iIdx];
         if (!knot || !item) return;
 
+        if (e.key === "Enter" && e.shiftKey && item.type === "slug") {
+            // cap scene headings to 2 lines
+            if (($(this).val().match(/\n/g) || []).length >= 1) {
+                e.preventDefault();
+            }
+            return;
+        }
+
         if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            const nextType = item.type === "dialogue" ? "dialogue" : "prose";
-            const newItem = {
-                type: nextType,
-                speaker: nextType === "dialogue" ? pickNextSpeaker(knot, iIdx) : undefined,
-                text: "",
-                tags: { rawTags: [], kv: {}, flags: new Set() },
-            };
-            knot.items.splice(iIdx + 1, 0, newItem);
-            selection = { kind: "item", kIdx, iIdx: iIdx + 1 };
-            renderAll();
-            if ((item.text || "").trim()) commitNow();
-            selectItem(kIdx, iIdx + 1, true, false);
+            insertNewBeatAfter(knot, kIdx, iIdx, item);
             return;
         }
 
@@ -1294,6 +1354,144 @@ function mountWriter($parent) {
             e.preventDefault();
             selection = { kind: "item", kIdx, iIdx };
             moveSelectedItem(e.key === "ArrowUp" ? -1 : 1);
+        }
+    });
+
+    $docEl.on("focus", ".hw-quest-title, .hw-quest-obj-input", function () {
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        if (!selection || selection.kind !== "item" || selection.kIdx !== kIdx || selection.iIdx !== iIdx) {
+            selectItem(kIdx, iIdx, false);
+        }
+    });
+
+    $docEl.on("input", ".hw-quest-title, .hw-quest-obj-input", function () {
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
+        if (!item) return;
+        syncQuestFromRow($row, item);
+        scheduleCommit();
+    });
+
+    $docEl.on("click", ".hw-quest-add-obj", function () {
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
+        if (!item) return;
+        const q = textToQuest(item.text);
+        q.objectives.push("");
+        item.text = questToText(q.title, q.objectives);
+        selection = { kind: "item", kIdx, iIdx };
+        renderAll();
+        scheduleCommit();
+        $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"] .hw-quest-obj-input`).last().focus();
+    });
+
+    $docEl.on("click", ".hw-quest-obj-del", function () {
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const oIdx = parseInt($(this).closest(".hw-quest-obj-row").attr("data-oidx"), 10);
+        const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
+        if (!item) return;
+        const q = textToQuest(item.text);
+        q.objectives.splice(oIdx, 1);
+        item.text = questToText(q.title, q.objectives);
+        selection = { kind: "item", kIdx, iIdx };
+        renderAll();
+        commitNow();
+    });
+
+    $docEl.on("keydown", ".hw-quest-title", function (e) {
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const knot = currentDoc.knots[kIdx];
+        const item = knot && knot.items[iIdx];
+        if (!knot || !item) return;
+
+        if (e.key === "Enter" && e.shiftKey) {
+            e.preventDefault();
+            insertNewBeatAfter(knot, kIdx, iIdx, item);
+            return;
+        }
+        if (e.key === "Enter") {
+            e.preventDefault();
+            const $firstObj = $row.find(".hw-quest-obj-input").first();
+            if ($firstObj.length) {
+                $firstObj.focus();
+            } else {
+                $row.find(".hw-quest-add-obj").trigger("click");
+            }
+            return;
+        }
+        if (e.key === "Backspace" && $(this).val() === "" && $row.find(".hw-quest-obj-input").length === 0 && knot.items.length > 1) {
+            e.preventDefault();
+            knot.items.splice(iIdx, 1);
+            const prevIdx = Math.max(0, iIdx - 1);
+            selection = { kind: "item", kIdx, iIdx: prevIdx };
+            renderAll();
+            commitNow();
+            selectItem(kIdx, prevIdx, true, true);
+        }
+    });
+
+    $docEl.on("keydown", ".hw-quest-obj-input", function (e) {
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const oIdx = parseInt($(this).closest(".hw-quest-obj-row").attr("data-oidx"), 10);
+        const knot = currentDoc.knots[kIdx];
+        const item = knot && knot.items[iIdx];
+        if (!knot || !item) return;
+
+        if (e.key === "Enter" && e.shiftKey) {
+            e.preventDefault();
+            insertNewBeatAfter(knot, kIdx, iIdx, item);
+            return;
+        }
+        if (e.key === "Enter") {
+            e.preventDefault();
+            const q = textToQuest(item.text);
+            q.objectives.splice(oIdx + 1, 0, "");
+            item.text = questToText(q.title, q.objectives);
+            selection = { kind: "item", kIdx, iIdx };
+            renderAll();
+            scheduleCommit();
+            $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"] .hw-quest-obj-input`).eq(oIdx + 1).focus();
+            return;
+        }
+        if (e.key === "Backspace" && $(this).val() === "") {
+            e.preventDefault();
+            const q = textToQuest(item.text);
+            q.objectives.splice(oIdx, 1);
+            item.text = questToText(q.title, q.objectives);
+            selection = { kind: "item", kIdx, iIdx };
+            renderAll();
+            commitNow();
+            const $newRow = $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"]`);
+            if (oIdx > 0) {
+                const prevInp = $newRow.find(".hw-quest-obj-input")[oIdx - 1];
+                if (prevInp) {
+                    prevInp.focus();
+                    prevInp.setSelectionRange(prevInp.value.length, prevInp.value.length);
+                }
+            } else {
+                const titleInp = $newRow.find(".hw-quest-title")[0];
+                if (titleInp) {
+                    titleInp.focus();
+                    titleInp.setSelectionRange(titleInp.value.length, titleInp.value.length);
+                }
+            }
         }
     });
 
@@ -1361,6 +1559,14 @@ function mountWriter($parent) {
         if (field === "type") {
             const nextType = $(this).val();
             item.type = nextType;
+            if (nextType === "dialogue" || nextType === "prose") {
+                item.text = (item.text || "").replace(/\r?\n/g, " ").trim();
+            } else if (nextType === "slug") {
+                const lines = (item.text || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 2);
+                item.text = lines.join("\n");
+            } else if (nextType === "quest" && !(item.text || "").includes("\n")) {
+                item.text = (item.text || "") + "\n";
+            }
             if (nextType === "dialogue" && !item.speaker) {
                 item.speaker = pickNextSpeaker(knot, selection.iIdx - 1);
             } else if (nextType !== "dialogue") {
@@ -1513,7 +1719,11 @@ function highlightPlayingLine(knotName, item) {
             if (matchedEl || it.type === "comment") return;
             const itId = it.tags && it.tags.kv && it.tags.kv.id;
             const byId = targetId && itId && targetId === itId;
-            const byText = needle && (it.text || "").trim() === needle;
+            const byText = needle && (
+                (it.text || "").trim() === needle ||
+                (it.type === "slug" && serializeSlugInner(it.text) === needle) ||
+                (it.type === "quest" && serializeQuestInner(it.text) === needle)
+            );
             if (byId || byText) {
                 matchedEl = $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"]`)[0];
             }

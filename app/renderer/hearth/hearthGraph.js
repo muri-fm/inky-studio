@@ -1,6 +1,12 @@
 const fs = require("fs");
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
-const { parseInkDocument, serializeInkDocument } = require("./hearthInkParser.js");
+const {
+    parseInkDocument,
+    serializeInkDocument,
+    textToQuest,
+    serializeSlugInner,
+    serializeQuestInner,
+} = require("./hearthInkParser.js");
 
 const SPEAKER_COLORS = {
     HENRY: "#9cb0cc",
@@ -430,7 +436,17 @@ function renderGraph() {
             if (item.type === "comment") return;
             const $row = $(`<div class="hg-item hg-item-${item.type}" title="Click to edit · Alt+Click to play from here"></div>`);
             if (item.type === "slug") {
-                $row.append(`<span class="hg-slug">[${escapeHtml(item.text)}]</span>`);
+                const lines = (item.text || "").split(/\r?\n/).filter(Boolean).slice(0, 2);
+                $row.append(`<div class="hg-slug">${lines.map(l => `<div>${escapeHtml(l)}</div>`).join("") || "[SCENE]"}</div>`);
+            } else if (item.type === "quest") {
+                const q = textToQuest(item.text);
+                const objs = q.objectives.filter(Boolean).map(o => `<li>${escapeHtml(o)}</li>`).join("");
+                $row.append(`
+                    <div class="hg-quest">
+                        <div class="hg-quest-head"><span class="hg-quest-badge">QUEST</span>${escapeHtml(q.title || "Untitled")}</div>
+                        ${objs ? `<ul class="hg-quest-list">${objs}</ul>` : ""}
+                    </div>
+                `);
             } else if (item.type === "dialogue") {
                 const spkColor = SPEAKER_COLORS[item.speaker] || "#e2e8f0";
                 const kv = (item.tags && item.tags.kv) || {};
@@ -450,7 +466,10 @@ function renderGraph() {
 
             $row.on("click", (e) => {
                 if (e.altKey) {
-                    const raw = item.type === "dialogue" ? `${item.speaker}: ${item.text}` : item.text;
+                    let raw = item.text;
+                    if (item.type === "dialogue") raw = `${item.speaker}: ${item.text}`;
+                    else if (item.type === "slug") raw = `[${serializeSlugInner(item.text)}]`;
+                    else if (item.type === "quest") raw = `[${serializeQuestInner(item.text)}]`;
                     callbacks.onScrubLineText(raw);
                     return;
                 }
@@ -645,7 +664,8 @@ function openItemEditorModal(knot, itemIdx) {
             <select id="hgm-type">
                 <option value="dialogue" ${item.type === "dialogue" ? "selected" : ""}>Spoken Dialogue (SPEAKER: Subtitle)</option>
                 <option value="prose" ${item.type === "prose" ? "selected" : ""}>Narrator / Book Prose (Stage & Reading Only)</option>
-                <option value="slug" ${item.type === "slug" ? "selected" : ""}>Scene Heading ([EXT. CABIN — NIGHT])</option>
+                <option value="slug" ${item.type === "slug" ? "selected" : ""}>Scene Heading (1–2 lines)</option>
+                <option value="quest" ${item.type === "quest" ? "selected" : ""}>Quest Header (Title + bullets per line)</option>
             </select>
         </div>
         <div class="hgm-row hgm-speaker-row ${item.type !== "dialogue" ? "hidden" : ""}">
@@ -732,7 +752,16 @@ function openItemEditorModal(knot, itemIdx) {
         } else {
             delete item.speaker;
         }
-        item.text = ($modal.find("#hgm-text").val() || "").replace(/\r?\n/g, " ").trim();
+        const rawText = ($modal.find("#hgm-text").val() || "").replace(/\r\n/g, "\n");
+        if (item.type === "slug") {
+            const lines = rawText.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 2);
+            item.text = lines.join("\n");
+        } else if (item.type === "quest") {
+            const lines = rawText.split("\n").map(s => s.trim());
+            item.text = lines.join("\n");
+        } else {
+            item.text = rawText.replace(/\n/g, " ").trim();
+        }
 
         if (!item.tags) item.tags = { kv: {}, flags: new Set(), rawTags: [] };
         const setOrDel = (k, val) => {

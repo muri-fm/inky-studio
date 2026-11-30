@@ -1,3 +1,53 @@
+function parseSlugLines(rawInner) {
+    return String(rawInner || "")
+        .split("::")
+        .map(s => s.trim())
+        .filter(Boolean)
+        .slice(0, 2);
+}
+
+function serializeSlugInner(text) {
+    return String(text || "")
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(" :: ");
+}
+
+function parseQuestInner(rawInner) {
+    const body = String(rawInner || "").replace(/^QUEST\s*:\s*/i, "");
+    const splitIdx = body.indexOf("::");
+    if (splitIdx === -1) {
+        return { title: body.trim(), objectives: [] };
+    }
+    const title = body.slice(0, splitIdx).trim();
+    const objStr = body.slice(splitIdx + 2);
+    const objectives = objStr.split("•").map(s => s.trim()).filter(Boolean);
+    return { title, objectives };
+}
+
+function textToQuest(text) {
+    const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+    return {
+        title: (lines[0] || "").trim(),
+        objectives: lines.slice(1).map(s => s.replace(/^[•\-*]\s*/, "").trim()),
+    };
+}
+
+function questToText(title, objectives) {
+    const objs = Array.isArray(objectives) ? objectives : [];
+    return [title || "", ...objs].join("\n");
+}
+
+function serializeQuestInner(text) {
+    const { title, objectives } = textToQuest(text);
+    const cleanObjs = objectives.filter(Boolean);
+    return cleanObjs.length > 0
+        ? `QUEST: ${title} :: ${cleanObjs.join(" • ")}`
+        : `QUEST: ${title}`;
+}
+
 function parseTags(tagSegment) {
     const rawTags = [];
     const kv = {};
@@ -177,12 +227,23 @@ function parseInkDocument(sourceText) {
         const { text, tags } = splitContentAndTags(trimmed);
         const slugMatch = text.match(/^\[([^\]]+)\]$/);
         if (slugMatch) {
-            currentKnot.items.push({
-                type: "slug",
-                text: slugMatch[1].trim(),
-                tags,
-                lineNumber: lineNum,
-            });
+            const inner = slugMatch[1].trim();
+            if (/^QUEST\s*:/i.test(inner)) {
+                const q = parseQuestInner(inner);
+                currentKnot.items.push({
+                    type: "quest",
+                    text: questToText(q.title, q.objectives),
+                    tags,
+                    lineNumber: lineNum,
+                });
+            } else {
+                currentKnot.items.push({
+                    type: "slug",
+                    text: parseSlugLines(inner).join("\n"),
+                    tags,
+                    lineNumber: lineNum,
+                });
+            }
             continue;
         }
 
@@ -254,7 +315,10 @@ function serializeInkDocument(doc) {
             if (item.type === "comment") {
                 out.push(item.text);
             } else if (item.type === "slug") {
-                out.push(`[${item.text}]${serializeTags(item.tags)}`);
+                out.push(`[${serializeSlugInner(item.text)}]${serializeTags(item.tags)}`);
+                out.push("");
+            } else if (item.type === "quest") {
+                out.push(`[${serializeQuestInner(item.text)}]${serializeTags(item.tags)}`);
                 out.push("");
             } else if (item.type === "dialogue") {
                 out.push(`${item.speaker}: ${item.text}${serializeTags(item.tags)}`);
@@ -290,6 +354,12 @@ module.exports = {
     parseTags,
     splitContentAndTags,
     serializeTags,
+    parseSlugLines,
+    serializeSlugInner,
+    parseQuestInner,
+    textToQuest,
+    questToText,
+    serializeQuestInner,
     parseInkDocument,
     serializeInkDocument,
 };
