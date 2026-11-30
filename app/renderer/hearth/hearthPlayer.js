@@ -1,5 +1,12 @@
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
-const { parseTags, parseSlugLines, parseQuestInner } = require("./hearthInkParser.js");
+const {
+    parseTags,
+    parseSlugLines,
+    parseQuestInner,
+    isQuestHeaderInner,
+    getQuestStatusMeta,
+    getObjectiveStateMeta,
+} = require("./hearthInkParser.js");
 
 const SPEAKER_COLORS = {
     HENRY: "#9cb0cc",
@@ -62,7 +69,7 @@ function classifyRawLine(rawText) {
     const slugMatch = trimmed.match(/^\[([^\]]+)\]$/);
     if (slugMatch) {
         const inner = slugMatch[1].trim();
-        if (/^QUEST\s*:/i.test(inner)) {
+        if (isQuestHeaderInner(inner)) {
             return {
                 kind: "quest",
                 speaker: null,
@@ -452,10 +459,15 @@ function renderAllSegments() {
                 $row.append($slug);
             } else if (item.kind === "quest") {
                 const q = item.quest || parseQuestInner(item.body);
-                const objsHtml = (q.objectives || []).map(o => `<li>${escapeHtml(o)}</li>`).join("");
+                const qMeta = getQuestStatusMeta(q.status);
+                const objsHtml = (q.objectives || []).map(o => {
+                    const obj = typeof o === "string" ? { state: "active", text: o } : o;
+                    const stMeta = getObjectiveStateMeta(obj.state);
+                    return `<li class="hl-quest-obj is-${stMeta.key}"><span class="hl-quest-mark">${stMeta.icon}</span><span>${escapeHtml(obj.text)}</span></li>`;
+                }).join("");
                 $row.append(`
-                    <div class="hl-quest-card">
-                        <div class="hl-quest-kicker">NEW QUEST</div>
+                    <div class="hl-quest-card" data-tone="${qMeta.tone}">
+                        <div class="hl-quest-kicker">${escapeHtml(qMeta.label)}</div>
                         <div class="hl-quest-title">${escapeHtml(q.title || "Untitled Quest")}</div>
                         ${objsHtml ? `<ul class="hl-quest-list">${objsHtml}</ul>` : ""}
                     </div>

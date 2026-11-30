@@ -203,7 +203,7 @@ function initHearthStudio({ InkProject, EditorView, LiveCompiler, NavView }) {
             let rawLine = item.text || "";
             if (item.type === "dialogue") rawLine = `${item.speaker}: ${item.text}`;
             else if (item.type === "slug") rawLine = `[${serializeSlugInner(item.text)}]`;
-            else if (item.type === "quest") rawLine = `[${serializeQuestInner(item.text)}]`;
+            else if (item.type === "quest") rawLine = `[${serializeQuestInner(item.text, item.questStatus)}]`;
             if (HearthPlayer.scrubByRawLineText(rawLine)) {
                 HearthWriter.highlightPlayingLine(knotName, item);
                 HearthGraph.setActivePlayingKnot(knotName);

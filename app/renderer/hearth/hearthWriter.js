@@ -1,5 +1,9 @@
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
 const {
+    QUEST_STATUSES,
+    OBJECTIVE_STATES,
+    getQuestStatusMeta,
+    getObjectiveStateMeta,
     parseInkDocument,
     serializeInkDocument,
     textToQuest,
@@ -163,6 +167,7 @@ function cloneDocForSerialization(doc) {
                 .filter(it => !(it.type === "prose" && !(it.text || "").trim() && !(it.tags && it.tags.kv && Object.keys(it.tags.kv).length > 0)))
                 .map(it => ({
                     type: it.type,
+                    questStatus: it.questStatus,
                     speaker: it.speaker,
                     text: it.text || "",
                     tags: it.tags ? {
@@ -439,19 +444,24 @@ function renderDocument() {
             if (item.type === "slug") {
                 html += `<div class="hw-row-main"><textarea class="hw-input hw-slug-input" rows="1" spellcheck="true" placeholder="SCENE HEADING (Shift+Enter for line 2)">${escapeHtml(item.text)}</textarea></div>`;
             } else if (item.type === "quest") {
-                const q = textToQuest(item.text);
-                const objsHtml = q.objectives.map((obj, oIdx) => `
-                    <div class="hw-quest-obj-row" data-oidx="${oIdx}">
-                        <span class="hw-quest-bullet">•</span>
-                        <input type="text" class="hw-quest-obj-input" value="${escapeHtml(obj)}" placeholder="Objective..." spellcheck="true">
+                const q = textToQuest(item.text, item.questStatus);
+                const qMeta = getQuestStatusMeta(q.status);
+                const statusOpts = QUEST_STATUSES.map(s => `<option value="${s.key}"${s.key === q.status ? " selected" : ""}>${s.label}</option>`).join("");
+                const objsHtml = q.objectives.map((obj, oIdx) => {
+                    const stMeta = getObjectiveStateMeta(obj.state);
+                    return `
+                    <div class="hw-quest-obj-row" data-oidx="${oIdx}" data-ostate="${stMeta.key}">
+                        <button type="button" class="hw-quest-bullet" title="Cycle state (• active · + added · ✓ done · ✕ lost)" tabindex="-1">${stMeta.icon}</button>
+                        <input type="text" class="hw-quest-obj-input" value="${escapeHtml(obj.text)}" placeholder="Objective..." spellcheck="true">
                         <button type="button" class="hw-quest-obj-del" title="Remove objective" tabindex="-1">×</button>
                     </div>
-                `).join("");
+                `;
+                }).join("");
                 html += `
                     <div class="hw-row-main">
-                        <div class="hw-quest-box">
+                        <div class="hw-quest-box" data-tone="${qMeta.tone}">
                             <div class="hw-quest-head">
-                                <span class="hw-quest-badge">QUEST</span>
+                                <select class="hw-quest-status-select" title="Quest event type">${statusOpts}</select>
                                 <input type="text" class="hw-quest-title" value="${escapeHtml(q.title)}" placeholder="Quest title..." spellcheck="true">
                             </div>
                             <div class="hw-quest-objs">${objsHtml}</div>
@@ -775,6 +785,7 @@ function addBeatToSection(kIdx, type) {
     }
     const newItem = {
         type,
+        questStatus: type === "quest" ? "new" : undefined,
         speaker: type === "dialogue" ? pickNextSpeaker(knot, insertIdx - 1) : undefined,
         text: type === "quest" ? "\n" : "",
         tags: { rawTags: [], kv: {}, flags: new Set() },
@@ -842,7 +853,10 @@ function buildDragGhostLabel(drag) {
     const raw = (item.text || "").trim();
     const snippet = raw.length > 44 ? raw.slice(0, 44) + "…" : raw;
     if (item.type === "slug") return `[${serializeSlugInner(item.text) || "SCENE HEADING"}]`;
-    if (item.type === "quest") return `[QUEST: ${textToQuest(item.text).title || "UNTITLED"}]`;
+    if (item.type === "quest") {
+        const q = textToQuest(item.text, item.questStatus);
+        return `[${getQuestStatusMeta(q.status).label}: ${q.title || "UNTITLED"}]`;
+    }
     if (item.type === "dialogue") return `${formatSpeakerDisplay(item.speaker)}: ${snippet || "…"}`;
     return snippet || "Prose beat";
 }
@@ -1293,9 +1307,13 @@ function mountWriter($parent) {
     }
 
     function syncQuestFromRow($row, item) {
+        const status = $row.find(".hw-quest-status-select").val();
+        if (status) item.questStatus = status;
         const title = ($row.find(".hw-quest-title").val() || "").replace(/\r?\n/g, " ");
-        const objs = $row.find(".hw-quest-obj-input").map(function () {
-            return ($(this).val() || "").replace(/\r?\n/g, " ");
+        const objs = $row.find(".hw-quest-obj-row").map(function () {
+            const state = $(this).attr("data-ostate") || "active";
+            const text = ($(this).find(".hw-quest-obj-input").val() || "").replace(/\r?\n/g, " ");
+            return { state, text };
         }).get();
         item.text = questToText(title, objs);
     }
@@ -1377,6 +1395,40 @@ function mountWriter($parent) {
         scheduleCommit();
     });
 
+    $docEl.on("change", ".hw-quest-status-select", function () {
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
+        if (!item) return;
+        item.questStatus = $(this).val();
+        const meta = getQuestStatusMeta(item.questStatus);
+        $row.find(".hw-quest-box").attr("data-tone", meta.tone);
+        selectItem(kIdx, iIdx, false);
+        commitNow();
+    });
+
+    $docEl.on("click", ".hw-quest-bullet", function (e) {
+        e.stopPropagation();
+        if (!currentDoc) return;
+        const $row = $(this).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const oIdx = parseInt($(this).closest(".hw-quest-obj-row").attr("data-oidx"), 10);
+        const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
+        if (!item) return;
+        const q = textToQuest(item.text, item.questStatus);
+        if (!q.objectives[oIdx]) return;
+        const curIdx = OBJECTIVE_STATES.findIndex(s => s.key === q.objectives[oIdx].state);
+        const next = OBJECTIVE_STATES[(curIdx + 1) % OBJECTIVE_STATES.length];
+        q.objectives[oIdx].state = next.key;
+        item.text = questToText(q.title, q.objectives);
+        selection = { kind: "item", kIdx, iIdx };
+        renderAll();
+        commitNow();
+    });
+
     $docEl.on("click", ".hw-quest-add-obj", function () {
         if (!currentDoc) return;
         const $row = $(this).closest(".hw-row");
@@ -1384,8 +1436,8 @@ function mountWriter($parent) {
         const iIdx = parseInt($row.attr("data-iidx"), 10);
         const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
         if (!item) return;
-        const q = textToQuest(item.text);
-        q.objectives.push("");
+        const q = textToQuest(item.text, item.questStatus);
+        q.objectives.push({ state: "active", text: "" });
         item.text = questToText(q.title, q.objectives);
         selection = { kind: "item", kIdx, iIdx };
         renderAll();
@@ -1401,7 +1453,7 @@ function mountWriter($parent) {
         const oIdx = parseInt($(this).closest(".hw-quest-obj-row").attr("data-oidx"), 10);
         const item = currentDoc.knots[kIdx] && currentDoc.knots[kIdx].items[iIdx];
         if (!item) return;
-        const q = textToQuest(item.text);
+        const q = textToQuest(item.text, item.questStatus);
         q.objectives.splice(oIdx, 1);
         item.text = questToText(q.title, q.objectives);
         selection = { kind: "item", kIdx, iIdx };
@@ -1461,8 +1513,8 @@ function mountWriter($parent) {
         }
         if (e.key === "Enter") {
             e.preventDefault();
-            const q = textToQuest(item.text);
-            q.objectives.splice(oIdx + 1, 0, "");
+            const q = textToQuest(item.text, item.questStatus);
+            q.objectives.splice(oIdx + 1, 0, { state: "active", text: "" });
             item.text = questToText(q.title, q.objectives);
             selection = { kind: "item", kIdx, iIdx };
             renderAll();
@@ -1472,7 +1524,7 @@ function mountWriter($parent) {
         }
         if (e.key === "Backspace" && $(this).val() === "") {
             e.preventDefault();
-            const q = textToQuest(item.text);
+            const q = textToQuest(item.text, item.questStatus);
             q.objectives.splice(oIdx, 1);
             item.text = questToText(q.title, q.objectives);
             selection = { kind: "item", kIdx, iIdx };
@@ -1722,7 +1774,7 @@ function highlightPlayingLine(knotName, item) {
             const byText = needle && (
                 (it.text || "").trim() === needle ||
                 (it.type === "slug" && serializeSlugInner(it.text) === needle) ||
-                (it.type === "quest" && serializeQuestInner(it.text) === needle)
+                (it.type === "quest" && serializeQuestInner(it.text, it.questStatus) === needle)
             );
             if (byId || byText) {
                 matchedEl = $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"]`)[0];

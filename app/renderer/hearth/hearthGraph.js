@@ -1,6 +1,9 @@
 const fs = require("fs");
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
 const {
+    QUEST_STATUSES,
+    getQuestStatusMeta,
+    getObjectiveStateMeta,
     parseInkDocument,
     serializeInkDocument,
     textToQuest,
@@ -439,11 +442,15 @@ function renderGraph() {
                 const lines = (item.text || "").split(/\r?\n/).filter(Boolean).slice(0, 2);
                 $row.append(`<div class="hg-slug">${lines.map(l => `<div>${escapeHtml(l)}</div>`).join("") || "[SCENE]"}</div>`);
             } else if (item.type === "quest") {
-                const q = textToQuest(item.text);
-                const objs = q.objectives.filter(Boolean).map(o => `<li>${escapeHtml(o)}</li>`).join("");
+                const q = textToQuest(item.text, item.questStatus);
+                const qMeta = getQuestStatusMeta(q.status);
+                const objs = q.objectives.filter(o => o.text).map(o => {
+                    const stMeta = getObjectiveStateMeta(o.state);
+                    return `<li class="is-${stMeta.key}"><span class="hg-quest-mark">${stMeta.icon}</span>${escapeHtml(o.text)}</li>`;
+                }).join("");
                 $row.append(`
-                    <div class="hg-quest">
-                        <div class="hg-quest-head"><span class="hg-quest-badge">QUEST</span>${escapeHtml(q.title || "Untitled")}</div>
+                    <div class="hg-quest" data-tone="${qMeta.tone}">
+                        <div class="hg-quest-head"><span class="hg-quest-badge">${escapeHtml(qMeta.label)}</span>${escapeHtml(q.title || "Untitled")}</div>
                         ${objs ? `<ul class="hg-quest-list">${objs}</ul>` : ""}
                     </div>
                 `);
@@ -469,7 +476,7 @@ function renderGraph() {
                     let raw = item.text;
                     if (item.type === "dialogue") raw = `${item.speaker}: ${item.text}`;
                     else if (item.type === "slug") raw = `[${serializeSlugInner(item.text)}]`;
-                    else if (item.type === "quest") raw = `[${serializeQuestInner(item.text)}]`;
+                    else if (item.type === "quest") raw = `[${serializeQuestInner(item.text, item.questStatus)}]`;
                     callbacks.onScrubLineText(raw);
                     return;
                 }
@@ -668,6 +675,12 @@ function openItemEditorModal(knot, itemIdx) {
                 <option value="quest" ${item.type === "quest" ? "selected" : ""}>Quest Header (Title + bullets per line)</option>
             </select>
         </div>
+        <div class="hgm-row hgm-quest-status-row ${item.type !== "quest" ? "hidden" : ""}">
+            <label>Quest Event</label>
+            <select id="hgm-quest-status">
+                ${QUEST_STATUSES.map(s => `<option value="${s.key}" ${(item.questStatus || "new") === s.key ? "selected" : ""}>${s.label}</option>`).join("")}
+            </select>
+        </div>
         <div class="hgm-row hgm-speaker-row ${item.type !== "dialogue" ? "hidden" : ""}">
             <label>Speaker</label>
             <div class="hgm-inline">
@@ -710,6 +723,7 @@ function openItemEditorModal(knot, itemIdx) {
 
     $modal.find("#hgm-type").on("change", function () {
         $modal.find(".hgm-speaker-row").toggleClass("hidden", $(this).val() !== "dialogue");
+        $modal.find(".hgm-quest-status-row").toggleClass("hidden", $(this).val() !== "quest");
     });
 
     $modal.find("#hgm-speaker-preset").on("change", function () {
@@ -757,6 +771,7 @@ function openItemEditorModal(knot, itemIdx) {
             const lines = rawText.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 2);
             item.text = lines.join("\n");
         } else if (item.type === "quest") {
+            item.questStatus = $modal.find("#hgm-quest-status").val() || "new";
             const lines = rawText.split("\n").map(s => s.trim());
             item.text = lines.join("\n");
         } else {

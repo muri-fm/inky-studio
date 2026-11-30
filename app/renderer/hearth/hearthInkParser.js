@@ -1,3 +1,56 @@
+const QUEST_STATUSES = [
+    { key: "new", label: "NEW QUEST", inkPrefix: "QUEST", tone: "amber" },
+    { key: "updated", label: "QUEST UPDATED", inkPrefix: "QUEST UPDATED", tone: "blue" },
+    { key: "obj_added", label: "OBJECTIVE ADDED", inkPrefix: "OBJECTIVE ADDED", tone: "blue" },
+    { key: "obj_completed", label: "OBJECTIVE COMPLETED", inkPrefix: "OBJECTIVE COMPLETED", tone: "green" },
+    { key: "obj_lost", label: "OBJECTIVE LOST", inkPrefix: "OBJECTIVE LOST", tone: "red" },
+    { key: "completed", label: "QUEST COMPLETED", inkPrefix: "QUEST COMPLETED", tone: "green" },
+    { key: "failed", label: "QUEST FAILED", inkPrefix: "QUEST FAILED", tone: "red" },
+    { key: "lost", label: "QUEST LOST", inkPrefix: "QUEST LOST", tone: "red" },
+];
+
+const OBJECTIVE_STATES = [
+    { key: "active", icon: "•", inkMark: "" },
+    { key: "added", icon: "+", inkMark: "+" },
+    { key: "done", icon: "✓", inkMark: "✓" },
+    { key: "lost", icon: "✕", inkMark: "✕" },
+];
+
+const QUEST_HEADER_RE = /^(QUEST(?:\s+(?:UPDATED|COMPLETED|FAILED|LOST))?|OBJECTIVE\s+(?:ADDED|COMPLETED|LOST))\s*:\s*(.*)$/i;
+
+function getQuestStatusMeta(statusKey) {
+    return QUEST_STATUSES.find(s => s.key === statusKey) || QUEST_STATUSES[0];
+}
+
+function getObjectiveStateMeta(stateKey) {
+    return OBJECTIVE_STATES.find(s => s.key === stateKey) || OBJECTIVE_STATES[0];
+}
+
+function isQuestHeaderInner(rawInner) {
+    return QUEST_HEADER_RE.test(String(rawInner || "").trim());
+}
+
+function parseObjectiveLine(raw) {
+    const s = String(raw || "").trim();
+    if (/^\+\s+/.test(s) || (s.startsWith("+") && s.length > 1 && s[1] !== " ")) {
+        return { state: "added", text: s.replace(/^\+\s*/, "").trim() };
+    }
+    if (/^✓\s*/.test(s)) {
+        return { state: "done", text: s.replace(/^✓\s*/, "").trim() };
+    }
+    if (/^✕\s*/.test(s)) {
+        return { state: "lost", text: s.replace(/^✕\s*/, "").trim() };
+    }
+    return { state: "active", text: s.replace(/^[•\-*]\s*/, "").trim() };
+}
+
+function formatObjectiveLine(obj) {
+    if (typeof obj === "string") return obj;
+    const text = (obj && obj.text) ? obj.text : "";
+    const meta = getObjectiveStateMeta(obj && obj.state);
+    return meta.inkMark ? `${meta.inkMark} ${text}`.trimEnd() : text;
+}
+
 function parseSlugLines(rawInner) {
     return String(rawInner || "")
         .split("::")
@@ -16,36 +69,41 @@ function serializeSlugInner(text) {
 }
 
 function parseQuestInner(rawInner) {
-    const body = String(rawInner || "").replace(/^QUEST\s*:\s*/i, "");
+    const m = String(rawInner || "").trim().match(QUEST_HEADER_RE);
+    const prefixNorm = m ? m[1].toUpperCase().replace(/\s+/g, " ") : "QUEST";
+    const statusObj = QUEST_STATUSES.find(s => s.inkPrefix === prefixNorm) || QUEST_STATUSES[0];
+    const body = m ? m[2] : String(rawInner || "").replace(/^QUEST\s*:\s*/i, "");
     const splitIdx = body.indexOf("::");
     if (splitIdx === -1) {
-        return { title: body.trim(), objectives: [] };
+        return { status: statusObj.key, title: body.trim(), objectives: [] };
     }
     const title = body.slice(0, splitIdx).trim();
     const objStr = body.slice(splitIdx + 2);
-    const objectives = objStr.split("•").map(s => s.trim()).filter(Boolean);
-    return { title, objectives };
+    const objectives = objStr.split("•").map(parseObjectiveLine).filter(o => o.text);
+    return { status: statusObj.key, title, objectives };
 }
 
-function textToQuest(text) {
+function textToQuest(text, statusKey) {
     const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
     return {
+        status: getQuestStatusMeta(statusKey).key,
         title: (lines[0] || "").trim(),
-        objectives: lines.slice(1).map(s => s.replace(/^[•\-*]\s*/, "").trim()),
+        objectives: lines.slice(1).map(parseObjectiveLine),
     };
 }
 
 function questToText(title, objectives) {
     const objs = Array.isArray(objectives) ? objectives : [];
-    return [title || "", ...objs].join("\n");
+    return [title || "", ...objs.map(formatObjectiveLine)].join("\n");
 }
 
-function serializeQuestInner(text) {
-    const { title, objectives } = textToQuest(text);
-    const cleanObjs = objectives.filter(Boolean);
+function serializeQuestInner(text, statusKey) {
+    const { status, title, objectives } = textToQuest(text, statusKey);
+    const meta = getQuestStatusMeta(status);
+    const cleanObjs = objectives.filter(o => o.text).map(formatObjectiveLine);
     return cleanObjs.length > 0
-        ? `QUEST: ${title} :: ${cleanObjs.join(" • ")}`
-        : `QUEST: ${title}`;
+        ? `${meta.inkPrefix}: ${title} :: ${cleanObjs.join(" • ")}`
+        : `${meta.inkPrefix}: ${title}`;
 }
 
 function parseTags(tagSegment) {
@@ -228,10 +286,11 @@ function parseInkDocument(sourceText) {
         const slugMatch = text.match(/^\[([^\]]+)\]$/);
         if (slugMatch) {
             const inner = slugMatch[1].trim();
-            if (/^QUEST\s*:/i.test(inner)) {
+            if (isQuestHeaderInner(inner)) {
                 const q = parseQuestInner(inner);
                 currentKnot.items.push({
                     type: "quest",
+                    questStatus: q.status,
                     text: questToText(q.title, q.objectives),
                     tags,
                     lineNumber: lineNum,
@@ -318,7 +377,7 @@ function serializeInkDocument(doc) {
                 out.push(`[${serializeSlugInner(item.text)}]${serializeTags(item.tags)}`);
                 out.push("");
             } else if (item.type === "quest") {
-                out.push(`[${serializeQuestInner(item.text)}]${serializeTags(item.tags)}`);
+                out.push(`[${serializeQuestInner(item.text, item.questStatus)}]${serializeTags(item.tags)}`);
                 out.push("");
             } else if (item.type === "dialogue") {
                 out.push(`${item.speaker}: ${item.text}${serializeTags(item.tags)}`);
@@ -351,6 +410,11 @@ function serializeInkDocument(doc) {
 }
 
 module.exports = {
+    QUEST_STATUSES,
+    OBJECTIVE_STATES,
+    getQuestStatusMeta,
+    getObjectiveStateMeta,
+    isQuestHeaderInner,
     parseTags,
     splitContentAndTags,
     serializeTags,

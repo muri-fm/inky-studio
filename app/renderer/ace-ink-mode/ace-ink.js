@@ -483,7 +483,7 @@ var inkHighlightRules = function() {
             regex: /#[^\s#\[\]\/]*/
         }],
         "#hearthQuest": [{
-            regex: /^(\s*)(\[)(QUEST\s*:)(.*)(\])/,
+            regex: /^(\s*)(\[)((?:QUEST(?:\s+(?:UPDATED|COMPLETED|FAILED|LOST))?|OBJECTIVE\s+(?:ADDED|COMPLETED|LOST))\s*:)(.*)(\])/i,
             token: [
                 "",
                 "hearth-quest.punct",
