@@ -28,6 +28,7 @@ let $root = null;
 let $topbar = null;
 let $metaPanel = null;
 let $includesBar = null;
+let $insertBar = null;
 let $scroll = null;
 let $docEl = null;
 let $inspector = null;
@@ -330,9 +331,12 @@ function renderTopbarAndMeta() {
         </div>
         <div class="hw-top-right">
             <span class="hw-sec-count">${sectionCount} ${sectionCount === 1 ? "section" : "sections"}</span>
-            <button type="button" class="hw-top-btn" data-act="add-section">+ section</button>
         </div>
     `);
+
+    if ($insertBar) {
+        $insertBar.find(".hw-insert-btn").prop("disabled", !currentDoc);
+    }
 
     if (metaOpen) {
         const m = doc.meta || {};
@@ -514,15 +518,6 @@ function renderDocument() {
             `;
         }
 
-        html += `
-            <div class="hw-add-bar" data-kidx="${kIdx}">
-                <button type="button" class="hw-add-btn" data-add="dialogue">+ line</button>
-                <button type="button" class="hw-add-btn" data-add="prose">+ prose</button>
-                <button type="button" class="hw-add-btn" data-add="slug">+ scene</button>
-                <button type="button" class="hw-add-btn" data-add="quest">+ quest</button>
-                <button type="button" class="hw-add-btn" data-add="choice">+ choice</button>
-            </div>
-        `;
         html += `</div></section>`;
     });
 
@@ -1029,6 +1024,16 @@ function mountWriter($parent) {
             <div class="hw-topbar"></div>
             <div class="hw-scene-meta-panel hidden"></div>
             <div class="hw-includes-bar hidden"></div>
+            <div class="hw-insert-bar">
+                <span class="hw-insert-label">insert</span>
+                <button type="button" class="hw-insert-btn" data-add="dialogue" title="Insert dialogue line below active cursor">+ line</button>
+                <button type="button" class="hw-insert-btn" data-add="prose" title="Insert prose beat below active cursor">+ prose</button>
+                <button type="button" class="hw-insert-btn" data-add="slug" title="Insert scene heading below active cursor">+ scene</button>
+                <button type="button" class="hw-insert-btn" data-add="quest" title="Insert quest card below active cursor">+ quest</button>
+                <button type="button" class="hw-insert-btn" data-add="choice" title="Insert choice below active cursor">+ choice</button>
+                <div class="hw-insert-sep"></div>
+                <button type="button" class="hw-insert-btn hw-insert-sec" data-add="section" title="Insert new section below current section">+ section</button>
+            </div>
             <div class="hw-scroll">
                 <div class="hw-doc"></div>
             </div>
@@ -1041,6 +1046,7 @@ function mountWriter($parent) {
     $topbar = $root.find(".hw-topbar");
     $metaPanel = $root.find(".hw-scene-meta-panel");
     $includesBar = $root.find(".hw-includes-bar");
+    $insertBar = $root.find(".hw-insert-bar");
     $scroll = $root.find(".hw-scroll");
     $docEl = $root.find(".hw-doc");
     $inspector = $root.find(".hw-inspector");
@@ -1050,8 +1056,30 @@ function mountWriter($parent) {
         metaOpen = !metaOpen;
         renderTopbarAndMeta();
     });
-    $topbar.on("click", "[data-act='add-section']", () => {
-        addSection("scene_beat", true);
+
+    $insertBar.on("mousedown", ".hw-insert-btn", function (e) {
+        e.preventDefault();
+    });
+    $insertBar.on("click", ".hw-insert-btn", function () {
+        if (!currentDoc) return;
+        const addType = $(this).attr("data-add");
+        if (addType === "section") {
+            addSection("scene_beat", true);
+            return;
+        }
+        if (currentDoc.knots.length === 0) {
+            const base = currentInkFile && currentInkFile.filename ? currentInkFile.filename().replace(/\.ink$/i, "").toLowerCase() : "start";
+            addSection(base, addType === "dialogue");
+            if (addType === "dialogue") return;
+            if (addType !== "choice") {
+                currentDoc.knots[0].items = [];
+                selection = null;
+            }
+        }
+        const kIdx = (selection && typeof selection.kIdx === "number" && currentDoc.knots[selection.kIdx])
+            ? selection.kIdx
+            : 0;
+        addBeatToSection(kIdx, addType);
     });
 
     $metaPanel.on("input change", "[data-meta]", function () {
@@ -1576,12 +1604,6 @@ function mountWriter($parent) {
     $docEl.on("change", ".hw-divert-target", function () {
         const kIdx = parseInt($(this).closest(".hw-divert-row").attr("data-kidx"), 10);
         handleTargetSelectChange(kIdx, null, $(this).val());
-    });
-
-    $docEl.on("click", ".hw-add-btn", function () {
-        const kIdx = parseInt($(this).closest(".hw-add-bar").attr("data-kidx"), 10);
-        const addType = $(this).attr("data-add");
-        addBeatToSection(kIdx, addType);
     });
 
     $inspector.on("input change", "[data-kv]", function () {

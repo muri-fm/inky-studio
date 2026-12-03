@@ -67,7 +67,7 @@ async function makeDMG() {
     return new Promise((resolve, reject) => {
         const ee = appdmg({ 
             source: path.normalize("../resources/appdmg.json"), 
-            target: path.normalize("../ReleaseUpload/Inky.dmg")
+            target: path.normalize("../ReleaseUpload/inky-studio.dmg")
         });
         
         ee.on('progress', function (info) {
@@ -77,12 +77,12 @@ async function makeDMG() {
         });
         
         ee.on('finish', function () {
-            console.log("Successfully created Inky.dmg");
+            console.log("Successfully created inky-studio.dmg");
             resolve();
         });
         
         ee.on('error', function (err) {
-            console.error("Error when creating Inky.dmg:", err);
+            console.error("Error when creating inky-studio.dmg:", err);
             reject(err);
         });
     });
@@ -114,26 +114,30 @@ async function buildPackageForPlatform(targetPlatform) {
     let outputAppDirPath;
     let finalZipOrDmgPath;
     if( targetPlatform == "mac" ) {
-        outputAppDirPath = "../Inky-darwin-universal";
-        finalZipOrDmgPath = "../ReleaseUpload/Inky_mac.dmg";
+        outputAppDirPath = "../inky-studio-darwin-universal";
+        finalZipOrDmgPath = "../ReleaseUpload/inky-studio-mac.dmg";
     }
     else if( targetPlatform == "win32" ) {
-        outputAppDirPath = "../Inky-win32-ia32";
-        finalZipOrDmgPath = "../ReleaseUpload/Inky_windows_32.zip";
+        outputAppDirPath = "../inky-studio-win32-ia32";
+        finalZipOrDmgPath = "../ReleaseUpload/inky-studio-windows-32.zip";
     }
     else if( targetPlatform == "win64" ) {
-        outputAppDirPath = "../Inky-win32-x64";
-        finalZipOrDmgPath = "../ReleaseUpload/Inky_windows_64.zip";
+        outputAppDirPath = "../inky-studio-win32-x64";
+        finalZipOrDmgPath = "../ReleaseUpload/inky-studio-windows-64.zip";
     }
     else if( targetPlatform == "linux" ) {
-        outputAppDirPath = "../Inky-linux-x64";
-        finalZipOrDmgPath = "../ReleaseUpload/Inky_linux.zip";
+        outputAppDirPath = "../inky-studio-linux-x64";
+        finalZipOrDmgPath = "../ReleaseUpload/inky-studio-linux.zip";
     } else {
         throw "Unexpected platform: "+targetPlatform;
     }
 
     // Clean
     deleteAtPath(outputAppDirPath);
+    deleteAtPath("../Inky Studio-darwin-universal");
+    deleteAtPath("../Inky Studio-win32-ia32");
+    deleteAtPath("../Inky Studio-win32-x64");
+    deleteAtPath("../Inky Studio-linux-x64");
     deleteAtPath(finalZipOrDmgPath);
     
     // Mac: Create icon from PNG
@@ -144,10 +148,10 @@ async function buildPackageForPlatform(targetPlatform) {
     let opts = {
         dir: '.', // Source directory (app directory)
         out: "..",
-        name: 'Inky', 
+        name: 'Inky Studio', 
         overwrite: true,
         extendInfo: '../resources/info.plist',
-        appBundleId: 'com.inkle.inky',
+        appBundleId: 'com.muri.inky-studio',
         prune: true,
         asar: {
             unpackDir: 'main-process/ink'
@@ -174,10 +178,11 @@ async function buildPackageForPlatform(targetPlatform) {
         opts.arch = targetPlatform == "win32" ? "ia32" : "x64";
         opts.icon = '../resources/Icon1024.png.ico';
         opts.win32metadata = {
-            CompanyName: "inkle Ltd",
-            FileDescription: "Inky",
-            OriginalFilename: "Inky",
-            InternalName: "Inky"
+            CompanyName: "muri-fm",
+            FileDescription: "Inky Studio",
+            OriginalFilename: "Inky Studio.exe",
+            InternalName: "Inky Studio",
+            ProductName: "Inky Studio"
         }
         opts.ignore = ['inklecate_mac', 'build-package.js']
     }
@@ -188,6 +193,9 @@ async function buildPackageForPlatform(targetPlatform) {
     }
 
     const appPaths = await packager(opts);
+    if (appPaths && appPaths[0] && path.resolve(appPaths[0]) !== path.resolve(outputAppDirPath)) {
+        fs.renameSync(appPaths[0], outputAppDirPath);
+    }
     
 
     // Only zip it up if requested, otherwise assume

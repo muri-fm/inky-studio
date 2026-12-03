@@ -6,12 +6,20 @@ const inkjsPackage = require('inkjs/package.json');
 const i18n = require('./i18n/i18n.js');
 
 
+const appIconPath = path.join(
+    __dirname,
+    '..',
+    'resources',
+    process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+);
+
 const electronWindowOptions = {
     width: 340,
     height: 270,
     resizable: false,
     show: false,
     autoHideMenuBar: true,
+    icon: appIconPath,
     webPreferences: {
         preload: path.join(__dirname, '..', 'renderer', 'preload.js'),
         nodeIntegration: true,
@@ -36,7 +44,7 @@ var aboutWindow = null;
 
 
 function AboutWindow(theme) {
-    electronWindowOptions.title = i18n._("About Inky");
+    electronWindowOptions.title = i18n._("About Inky Studio");
 
     var w = new BrowserWindow(electronWindowOptions);
     w.loadURL("file://" + __dirname + "/../renderer/about/about.html");

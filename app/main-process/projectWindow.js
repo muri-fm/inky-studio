@@ -8,11 +8,19 @@ const Inklecate = require("./inklecate.js").Inklecate;
 const Menu = electron.Menu;
 const i18n = require("./i18n/i18n.js");
 
+const appIconPath = path.join(
+  __dirname,
+  '..',
+  'resources',
+  process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+);
+
 var electronWindowOptions = {
   width: 1300,
   height: 730,
   minWidth: 350,
   minHeight: 250,
+  icon: appIconPath,
   webPreferences: {
     preload: path.join(__dirname, '..', 'renderer', 'preload.js'),
     nodeIntegration: true,
@@ -51,7 +59,7 @@ function ProjectWindow(filePath) {
         e => e.checked
     ).label.toLowerCase();
 
-    electronWindowOptions.title = i18n._("Inky");
+    electronWindowOptions.title = i18n._("Inky Studio");
     this.browserWindow = new BrowserWindow(electronWindowOptions);
     this.browserWindow.loadURL("file://" + __dirname + "/../renderer/index.html");
     this.browserWindow.setSheetOffset(49);

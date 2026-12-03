@@ -1,12 +1,12 @@
 {
-  "name": "inky",
-  "productName": "Inky",
+  "name": "inky-studio",
+  "productName": "Inky Studio",
   "version": "0.15.2",
   "description": "An editor for ink",
   "main": "main-process/main.js",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/inkle/inky.git"
+    "url": "git+https://github.com/muri-fm/inky-studio.git"
   },
   "scripts": {
     "postinstall": "node ../build/createDocumentnavigation.js && markdown-html resources/Documentation/WritingWithInk.md -s resources/Documentation/documentation.css -o renderer/documentation/embedded.html",
@@ -23,7 +23,7 @@
   "author": "inkle Ltd",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/inkly/inky/issues"
+    "url": "https://github.com/muri-fm/inky-studio/issues"
   },
   "homepage": "http://www.inklestudios.com/ink",
   "dependencies": {

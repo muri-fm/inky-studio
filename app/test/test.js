@@ -6,11 +6,11 @@ const chaiAsPromised = require('chai-as-promised');
 
 const inkyPathsByPlatform = (platform, arch) => {
   if(platform == "darwin"){
-    return `../Inky-darwin-${arch}/Inky.app/Contents/MacOS/Inky`
+    return `../inky-studio-darwin-${arch}/Inky Studio.app/Contents/MacOS/Inky Studio`
   }else if (platform == "linux"){
-    return `../Inky-linux-x64/Inky`
+    return `../inky-studio-linux-x64/Inky Studio`
   }else if (platform == "win32"){
-    return `../Inky-win32-x64/Inky.exe`
+    return `../inky-studio-win32-x64/Inky Studio.exe`
   }
 };
 

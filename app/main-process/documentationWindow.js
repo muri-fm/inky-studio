@@ -2,12 +2,20 @@ const electron = require('electron');
 const BrowserWindow = electron.BrowserWindow;
 const path = require("path");
 
+const appIconPath = path.join(
+  __dirname,
+  '..',
+  'resources',
+  process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+);
+
 const electronWindowOptions = {
   width: 1000,
   height: 650,
   minWidth: 700,
   minHeight: 300,
-  title: "Documentation",
+  title: "Inky Studio Documentation",
+  icon: appIconPath,
   autoHideMenuBar: true
 };
 

@@ -20,14 +20,14 @@ jobs:
 
       - name: Set app configuration
         env:
-          APP_NAME: inky
+          APP_NAME: inky-studio
           DESCRIPTION: "An editor for ink: inkle's narrative scripting language"
 
           # This must be of the format "N.N.N", where the N's are all numbers
           VERSION: 0.16.0
 
           # By default, the author will be your name on GitHub. You can manually change this.
-          AUTHOR: "inkle ltd."
+          AUTHOR: "muri-fm"
 
         run: |
           echo "APP_NAME=${APP_NAME}" >> $GITHUB_ENV
@@ -61,25 +61,28 @@ jobs:
       - name: Build electron app (Mac x64)
         if: matrix.os == 'macos-latest'
         run: |
-          npx --yes @electron/packager app Inky --platform=darwin --arch=x64 --icon=./resources/Icon.icns --extend-info=./resources/info.plist --app-bundle-id=com.inkle.inky --prune --asar.unpackDir="main-process/ink" --ignore="inklecate_win.exe"
+          npx --yes @electron/packager app "Inky Studio" --platform=darwin --arch=x64 --icon=./resources/Icon.icns --extend-info=./resources/info.plist --app-bundle-id=com.muri.inky-studio --prune --asar.unpackDir="main-process/ink" --ignore="inklecate_win.exe"
+          mv "Inky Studio-darwin-x64" inky-studio-darwin-x64
           mkdir -p ReleaseUpload
-          ditto -c -k --keepParent Inky-darwin-x64/Inky.app ReleaseUpload/Inky_mac.zip
+          ditto -c -k --keepParent "inky-studio-darwin-x64/Inky Studio.app" ReleaseUpload/inky-studio-mac.zip
 
       - name: Build electron app (Win)
         if: matrix.os == 'windows-latest'
         run: |
-          npx --yes @electron/packager app Inky --platform=win32  --arch=x64 --icon=./resources/Icon1024.png.ico --prune --asar.unpackDir="main-process/ink" --ignore="inklecate_mac" --win32metadata.ProductName="Inky" --win32metadata.CompanyName="inkle Ltd" --win32metadata.FileDescription="Inky" --win32metadata.OriginalFilename="Inky" --win32metadata.InternalName="Inky"
+          npx --yes @electron/packager app "Inky Studio" --platform=win32 --arch=x64 --icon=./resources/Icon1024.png.ico --prune --asar.unpackDir="main-process/ink" --ignore="inklecate_mac" --win32metadata.ProductName="Inky Studio" --win32metadata.CompanyName="muri-fm" --win32metadata.FileDescription="Inky Studio" --win32metadata.OriginalFilename="Inky Studio.exe" --win32metadata.InternalName="Inky Studio"
+          mv "Inky Studio-win32-x64" inky-studio-win32-x64
           mkdir -p ReleaseUpload
-          7z a -tzip Inky-win32-x64.zip Inky-win32-x64 
-          mv Inky-win32-x64.zip ReleaseUpload/Inky-win32-x64.zip
+          7z a -tzip inky-studio-win32-x64.zip inky-studio-win32-x64
+          mv inky-studio-win32-x64.zip ReleaseUpload/inky-studio-win32-x64.zip
 
       
       - name: Build electron app (Ubuntu)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          npx --yes @electron/packager app Inky --platform=linux --arch=x64 --icon=./resources/Icon.icns --extend-info=resources/info.plist --prune --asar.unpackDir="main-process/ink" --ignore="inklecate_mac"
+          npx --yes @electron/packager app "Inky Studio" --platform=linux --arch=x64 --icon=./resources/Icon.icns --extend-info=resources/info.plist --prune --asar.unpackDir="main-process/ink" --ignore="inklecate_mac"
+          mv "Inky Studio-linux-x64" inky-studio-linux-x64
           mkdir -p ReleaseUpload
-          zip -r ReleaseUpload/Inky_linux.zip Inky-linux-x64
+          zip -r ReleaseUpload/inky-studio-linux.zip inky-studio-linux-x64
 
 
       - name: Add MacOS certs

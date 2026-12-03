@@ -9,6 +9,11 @@ const {Inklecate} = require("./inklecate.js");
 const { fstat } = require('original-fs');
 const {fs} = require("fs");
 
+app.setName("Inky Studio");
+if (process.platform === "win32") {
+    app.setAppUserModelId("com.muri.inky-studio");
+}
+
 
 function inkJSNeedsUpdating() {
     return false;

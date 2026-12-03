@@ -8,7 +8,7 @@
     "build_systems":
     [
         {
-            "name": "Run Inky",
+            "name": "Run Inky Studio",
             "shell_cmd": "cd $project_path/app && npm start"
         }
     ]

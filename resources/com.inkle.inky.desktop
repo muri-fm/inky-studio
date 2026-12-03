@@ -2,8 +2,8 @@
 [Desktop Entry]
 Type=Application
 Categories=Development;IDE;
-Name=Inky
-Comment=Inky
-Exec=/opt/inky/Inky
-Path=/opt/inky/
-Icon=inky
+Name=Inky Studio
+Comment=Inky Studio
+Exec=/opt/inky-studio/Inky Studio
+Path=/opt/inky-studio/
+Icon=inky-studio
