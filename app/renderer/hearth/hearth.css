@@ -2578,3 +2578,143 @@ body.hw-dragging-active * {
     border-color: rgba(207, 106, 99, 0.55);
     color: #e8a8a3;
 }
+
+/* Rich Text Formatting Controls & Editor Blocks */
+.hw-fmt-group {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.hw-fmt-btn {
+    background: var(--hb-elevated);
+    border: 1px solid var(--hb-border);
+    border-radius: 4px;
+    color: var(--hb-prose);
+    font-family: var(--hb-mono);
+    font-size: 10.5px;
+    min-width: 23px;
+    height: 22px;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.hw-fmt-btn:hover:not(:disabled) {
+    background: var(--hb-hover);
+    border-color: var(--hb-border-mid);
+    color: var(--hb-text);
+}
+
+.hw-fmt-btn.is-active:not(:disabled) {
+    background: rgba(107, 147, 201, 0.22);
+    border-color: rgba(107, 147, 201, 0.55);
+    color: #eaf2ff;
+}
+
+.hw-fmt-btn:disabled {
+    opacity: 0.32;
+    cursor: default;
+}
+
+.hw-fmt-btn.hw-fmt-clear {
+    font-size: 10px;
+    color: var(--hb-muted);
+}
+
+.hw-rich-input {
+    min-height: 22px;
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    cursor: text;
+}
+
+.hw-rich-input:empty::before {
+    content: attr(data-placeholder);
+    color: rgba(91, 107, 130, 0.45);
+    pointer-events: none;
+}
+
+.hw-rich-input b,
+.hw-rich-input strong,
+.hl-dialogue-body strong,
+.hl-prose-body strong,
+.hl-choice-label strong,
+.hg-sub strong,
+.hg-prose strong {
+    font-weight: 700;
+    color: #f3f7ff;
+}
+
+.hw-prose-input em,
+.hw-prose-input i,
+.hl-prose-body em,
+.hl-prose-body i,
+.hg-prose em,
+.hg-prose i {
+    font-style: normal;
+}
+
+.hw-rich-input u,
+.hl-dialogue-body u,
+.hl-prose-body u,
+.hl-choice-label u,
+.hg-sub u,
+.hg-prose u {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.hw-rich-input s,
+.hw-rich-input strike,
+.hw-rich-input del,
+.hl-dialogue-body s,
+.hl-prose-body s,
+.hl-choice-label s,
+.hg-sub s,
+.hg-prose s {
+    text-decoration: line-through;
+    opacity: 0.72;
+}
+
+.hw-rich-input ul,
+.hw-rich-input ol {
+    margin: 2px 0;
+    padding-left: 20px;
+}
+
+.hw-rich-input ul {
+    list-style-type: disc;
+}
+
+.hw-rich-input ol {
+    list-style-type: decimal;
+}
+
+.hw-rich-input li {
+    margin: 1px 0;
+}
+
+.hl-list-row {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.hl-list-marker {
+    flex-shrink: 0;
+    color: var(--hb-blue);
+    font-style: normal;
+    font-weight: 600;
+    min-width: 12px;
+}
+
+.hl-list-text {
+    min-width: 0;
+}

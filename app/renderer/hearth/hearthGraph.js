@@ -10,6 +10,10 @@ const {
     serializeSlugInner,
     serializeQuestInner,
 } = require("./hearthInkParser.js");
+const {
+    inlineMarkdownToHtml,
+    markdownLineToPlayerHtml,
+} = require("./hearthMarkdown.js");
 
 const SPEAKER_COLORS = {
     HENRY: "#9cb0cc",
@@ -465,10 +469,10 @@ function renderGraph() {
                         <span class="hg-spk" style="color:${spkColor}">${escapeHtml(item.speaker.replace(/_/g, " "))}</span>
                         <span class="hg-item-tags">${escapeHtml(metaBits.join(" "))}</span>
                     </div>
-                    <div class="hg-sub">${escapeHtml(item.text)}</div>
+                    <div class="hg-sub">${(item.text || "").split(/\r?\n/).map(markdownLineToPlayerHtml).join("<br>")}</div>
                 `);
             } else {
-                $row.append(`<div class="hg-prose">${escapeHtml(item.text)}</div>`);
+                $row.append(`<div class="hg-prose">${(item.text || "").split(/\r?\n/).map(markdownLineToPlayerHtml).join("<br>")}</div>`);
             }
 
             $row.on("click", (e) => {

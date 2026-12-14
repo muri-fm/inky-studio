@@ -1,5 +1,11 @@
 const $ = window.jQuery = require("../jquery-2.2.3.min.js");
 const {
+    escapeHtml,
+    inlineMarkdownToHtml,
+    markdownLineToPlayerHtml,
+    stripMarkdown,
+} = require("./hearthMarkdown.js");
+const {
     parseTags,
     parseSlugLines,
     parseQuestInner,
@@ -125,10 +131,10 @@ function computeItemTimingMs(item, nextItem) {
         const objCount = item.quest && item.quest.objectives ? item.quest.objectives.length : 0;
         baseSec = 1.6 + objCount * 0.55;
     } else if (item.kind === "prose") {
-        baseSec = Math.max(1.6, item.body.length / 22.0);
+        baseSec = Math.max(1.6, stripMarkdown(item.body).length / 22.0);
     } else {
         // reading speed fallback (~15 cps, min 1.5s)
-        baseSec = Math.max(1.5, item.body.length / 15.0);
+        baseSec = Math.max(1.5, stripMarkdown(item.body).length / 15.0);
     }
 
     // neg voice_offset cuts prev line early, clamp to 0.15s min
@@ -463,12 +469,12 @@ function renderAllSegments() {
                 const objsHtml = (q.objectives || []).map(o => {
                     const obj = typeof o === "string" ? { state: "active", text: o } : o;
                     const stMeta = getObjectiveStateMeta(obj.state);
-                    return `<li class="hl-quest-obj is-${stMeta.key}"><span class="hl-quest-mark">${stMeta.icon}</span><span>${escapeHtml(obj.text)}</span></li>`;
+                    return `<li class="hl-quest-obj is-${stMeta.key}"><span class="hl-quest-mark">${stMeta.icon}</span><span>${inlineMarkdownToHtml(obj.text)}</span></li>`;
                 }).join("");
                 $row.append(`
                     <div class="hl-quest-card" data-tone="${qMeta.tone}">
                         <div class="hl-quest-kicker">${escapeHtml(qMeta.label)}</div>
-                        <div class="hl-quest-title">${escapeHtml(q.title || "Untitled Quest")}</div>
+                        <div class="hl-quest-title">${inlineMarkdownToHtml(q.title || "Untitled Quest")}</div>
                         ${objsHtml ? `<ul class="hl-quest-list">${objsHtml}</ul>` : ""}
                     </div>
                 `);
@@ -476,10 +482,10 @@ function renderAllSegments() {
                 const color = getSpeakerColor(item.speaker);
                 $row.append(`
                     <div class="hl-speaker" style="color:${color}">${escapeHtml(formatSpeakerDisplay(item.speaker))}</div>
-                    <div class="hl-dialogue-body">${escapeHtml(item.body)}</div>
+                    <div class="hl-dialogue-body">${markdownLineToPlayerHtml(item.body)}</div>
                 `);
             } else {
-                $row.append(`<div class="hl-prose-body">${escapeHtml(item.body)}</div>`);
+                $row.append(`<div class="hl-prose-body">${markdownLineToPlayerHtml(item.body)}</div>`);
             }
 
             const kv = (item.tags && item.tags.kv) || {};
@@ -520,7 +526,7 @@ function renderAllSegments() {
                 if (ckv.item) metaBadges.push(`item: ${ckv.item}`);
                 const badgeHtml = metaBadges.length ? `<span class="hl-choice-meta">${escapeHtml(metaBadges.join(" · "))}</span>` : "";
 
-                const $btn = $(`<button class="hl-choice-btn"><span class="hl-choice-label">${escapeHtml(ch.text)}</span>${badgeHtml}</button>`);
+                const $btn = $(`<button class="hl-choice-btn"><span class="hl-choice-label">${inlineMarkdownToHtml(ch.text)}</span>${badgeHtml}</button>`);
                 $btn.on("click", function (e) {
                     e.preventDefault();
                     stopTimers();
@@ -831,14 +837,6 @@ function scrubByRawLineText(lineText) {
         }
     }
     return false;
-}
-
-function escapeHtml(str) {
-    return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
 }
 
 module.exports = {

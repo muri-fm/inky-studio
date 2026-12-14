@@ -1,3 +1,9 @@
+const {
+    escapeLeadingInkSyntax,
+    unescapeLeadingInkSyntax,
+    isListMarkdownLine,
+} = require("./hearthMarkdown.js");
+
 const QUEST_STATUSES = [
     { key: "new", label: "NEW QUEST", inkPrefix: "QUEST", tone: "amber" },
     { key: "updated", label: "QUEST UPDATED", inkPrefix: "QUEST UPDATED", tone: "blue" },
@@ -185,6 +191,7 @@ function parseInkDocument(sourceText) {
 
     let currentKnot = null;
     let inHeader = true;
+    let lastLineWasBlank = false;
 
     for (let i = 0; i < lines.length; i++) {
         const raw = lines[i];
@@ -194,6 +201,7 @@ function parseInkDocument(sourceText) {
         const knotMatch = trimmed.match(/^===\s*([A-Za-z0-9_]+)\s*(?:===)?$/);
         if (knotMatch) {
             inHeader = false;
+            lastLineWasBlank = false;
             if (currentKnot) currentKnot.endLine = lineNum - 1;
             currentKnot = {
                 name: knotMatch[1],
@@ -231,15 +239,20 @@ function parseInkDocument(sourceText) {
         }
 
         if (!currentKnot) continue;
-        if (trimmed === "") continue;
+        if (trimmed === "") {
+            lastLineWasBlank = true;
+            continue;
+        }
 
         if (trimmed.startsWith("//")) {
+            lastLineWasBlank = false;
             currentKnot.items.push({ type: "comment", text: raw, lineNumber: lineNum });
             continue;
         }
 
         const choiceMatch = trimmed.match(/^(\+|\*)\s*\[([^\]]*)\](.*)$/);
         if (choiceMatch) {
+            lastLineWasBlank = false;
             const sticky = choiceMatch[1] === "+";
             const choiceText = choiceMatch[2].trim();
             let rest = choiceMatch[3] || "";
@@ -278,6 +291,7 @@ function parseInkDocument(sourceText) {
 
         const divMatch = trimmed.match(/^->\s*([A-Za-z0-9_]+)$/);
         if (divMatch) {
+            lastLineWasBlank = false;
             currentKnot.divert = divMatch[1];
             continue;
         }
@@ -285,6 +299,7 @@ function parseInkDocument(sourceText) {
         const { text, tags } = splitContentAndTags(trimmed);
         const slugMatch = text.match(/^\[([^\]]+)\]$/);
         if (slugMatch) {
+            lastLineWasBlank = false;
             const inner = slugMatch[1].trim();
             if (isQuestHeaderInner(inner)) {
                 const q = parseQuestInner(inner);
@@ -308,19 +323,42 @@ function parseInkDocument(sourceText) {
 
         const spkMatch = text.match(/^([A-Z][A-Z0-9_ ]{0,30}):\s*(.+)$/);
         if (spkMatch) {
+            lastLineWasBlank = false;
             currentKnot.items.push({
                 type: "dialogue",
                 speaker: spkMatch[1].trim().replace(/\s+/g, "_"),
-                text: spkMatch[2].trim(),
+                text: unescapeLeadingInkSyntax(spkMatch[2].trim()),
                 tags,
                 lineNumber: lineNum,
             });
             continue;
         }
 
+        const cleanProse = unescapeLeadingInkSyntax(text);
+        const prevItem = currentKnot.items.length > 0 ? currentKnot.items[currentKnot.items.length - 1] : null;
+        const canMergeIntoPrev = !lastLineWasBlank && prevItem && (
+            ((prevItem.type === "prose" || prevItem.type === "dialogue") && isListMarkdownLine(cleanProse)) ||
+            (prevItem.type === "prose" && String(prevItem.text || "").split("\n").some(isListMarkdownLine))
+        );
+
+        if (canMergeIntoPrev) {
+            prevItem.text = prevItem.text ? `${prevItem.text}\n${cleanProse}` : cleanProse;
+            if (tags) {
+                if (!prevItem.tags) prevItem.tags = parseTags("");
+                Object.assign(prevItem.tags.kv, tags.kv || {});
+                if (tags.flags) tags.flags.forEach(fl => prevItem.tags.flags.add(fl));
+                if (tags.rawTags && tags.rawTags.length) {
+                    prevItem.tags.rawTags.push(...tags.rawTags);
+                }
+            }
+            lastLineWasBlank = false;
+            continue;
+        }
+
+        lastLineWasBlank = false;
         currentKnot.items.push({
             type: "prose",
-            text,
+            text: cleanProse,
             tags,
             lineNumber: lineNum,
         });
@@ -380,10 +418,28 @@ function serializeInkDocument(doc) {
                 out.push(`[${serializeQuestInner(item.text, item.questStatus)}]${serializeTags(item.tags)}`);
                 out.push("");
             } else if (item.type === "dialogue") {
-                out.push(`${item.speaker}: ${item.text}${serializeTags(item.tags)}`);
+                const rawLines = String(item.text || "").split(/\r?\n/);
+                const tagStr = serializeTags(item.tags);
+                if (rawLines.length <= 1) {
+                    out.push(`${item.speaker}: ${rawLines[0] || ""}${tagStr}`);
+                } else {
+                    rawLines.forEach((ln, lIdx) => {
+                        if (lIdx === 0) {
+                            out.push(`${item.speaker}: ${ln}`);
+                        } else {
+                            const escaped = escapeLeadingInkSyntax(ln);
+                            out.push(lIdx === rawLines.length - 1 ? `${escaped}${tagStr}` : escaped);
+                        }
+                    });
+                }
                 if (idx < knot.items.length - 1 || knot.choices.length === 0) out.push("");
             } else if (item.type === "prose") {
-                out.push(`${item.text}${serializeTags(item.tags)}`);
+                const rawLines = String(item.text || "").split(/\r?\n/);
+                const tagStr = serializeTags(item.tags);
+                rawLines.forEach((ln, lIdx) => {
+                    const escaped = escapeLeadingInkSyntax(ln);
+                    out.push(lIdx === rawLines.length - 1 ? `${escaped}${tagStr}` : escaped);
+                });
                 out.push("");
             }
         });

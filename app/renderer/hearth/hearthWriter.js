@@ -12,6 +12,13 @@ const {
     serializeQuestInner,
 } = require("./hearthInkParser.js");
 
+const {
+    escapeHtml,
+    markdownToEditorHtml,
+    editorElementToMarkdown,
+    stripMarkdown,
+} = require("./hearthMarkdown.js");
+
 const KNOWN_SPEAKERS = ["HENRY", "ELENA", "SOPHIE", "CLAIRE", "THE_OLD_MAN", "INTERNAL"];
 
 const SPEAKER_COLORS = {
@@ -75,16 +82,106 @@ function sanitizeIdentifier(raw, fallback) {
 }
 
 function estimateDuration(text) {
-    const len = (text || "").trim().length;
+    const len = stripMarkdown(text || "").trim().length;
     return Math.max(1.5, Math.round((len / 15) * 10) / 10);
 }
 
-function escapeHtml(str) {
-    return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+function isRichInputEmpty(el) {
+    if (!el) return true;
+    if (el.querySelector && el.querySelector("ul, ol, li")) {
+        const lis = el.querySelectorAll("li");
+        if (lis.length > 1) return false;
+        const txt = (el.textContent || "").replace(/\u200B/g, "").trim();
+        return txt === "" && lis.length === 0;
+    }
+    return (el.textContent || "").replace(/\u200B/g, "").trim() === "";
+}
+
+function placeCaretAtEnd(el) {
+    if (!el) return;
+    if (typeof el.setSelectionRange === "function") {
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+        return;
+    }
+    if (el.isContentEditable) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const sel = window.getSelection();
+        if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+    }
+}
+
+function getActiveRichElement() {
+    const active = document.activeElement;
+    if (active && active.classList && active.classList.contains("hw-rich-input") && $docEl && $docEl[0].contains(active)) {
+        return active;
+    }
+    if ($docEl && selection && selection.kind === "item") {
+        const $row = $docEl.find(`.hw-row[data-kidx="${selection.kIdx}"][data-iidx="${selection.iIdx}"]`);
+        const rich = $row.find(".hw-rich-input")[0];
+        if (rich) return rich;
+    }
+    return null;
+}
+
+function getCaretListItem(rootEl) {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    let node = sel.anchorNode;
+    while (node && node !== rootEl) {
+        if (node.nodeType === 1 && node.tagName.toUpperCase() === "LI") {
+            return node;
+        }
+        node = node.parentNode;
+    }
+    return null;
+}
+
+function updateFormatToolbarState() {
+    if (!$insertBar) return;
+    const $fmtBtns = $insertBar.find(".hw-fmt-btn");
+    if (!currentDoc) {
+        $fmtBtns.prop("disabled", true).removeClass("is-active");
+        return;
+    }
+    const active = document.activeElement;
+    const isInRich = Boolean(active && active.classList && active.classList.contains("hw-rich-input") && $docEl && $docEl[0].contains(active));
+    const selectedIsRich = Boolean(
+        selection && selection.kind === "item" &&
+        currentDoc.knots[selection.kIdx] &&
+        currentDoc.knots[selection.kIdx].items[selection.iIdx] &&
+        (currentDoc.knots[selection.kIdx].items[selection.iIdx].type === "prose" ||
+         currentDoc.knots[selection.kIdx].items[selection.iIdx].type === "dialogue")
+    );
+    $fmtBtns.prop("disabled", !isInRich && !selectedIsRich);
+    if (!isInRich) {
+        $fmtBtns.removeClass("is-active");
+        return;
+    }
+    const queryMap = {
+        bold: "bold",
+        italic: "italic",
+        underline: "underline",
+        strikeThrough: "strikeThrough",
+        insertUnorderedList: "insertUnorderedList",
+        insertOrderedList: "insertOrderedList",
+    };
+    $fmtBtns.each(function () {
+        const cmd = $(this).attr("data-fmt");
+        const q = queryMap[cmd];
+        let activeState = false;
+        if (q) {
+            try {
+                activeState = document.queryCommandState(q);
+            } catch (_) {}
+        }
+        $(this).toggleClass("is-active", Boolean(activeState));
+    });
 }
 
 function ensureTags(obj) {
@@ -292,7 +389,8 @@ function isRowActivePlaying(knot, item) {
     if (playId && itemId && playId === itemId) return true;
     const needle = (activePlayingItem.body || activePlayingItem.rawText || "").trim();
     const itemText = (item.text || "").trim();
-    return Boolean(needle && itemText && needle === itemText);
+    if (!needle || !itemText) return false;
+    return itemText === needle || itemText.split(/\r?\n/).some(l => l.trim() === needle);
 }
 
 function buildTargetSelectHtml(selectedTarget) {
@@ -336,6 +434,7 @@ function renderTopbarAndMeta() {
 
     if ($insertBar) {
         $insertBar.find(".hw-insert-btn").prop("disabled", !currentDoc);
+        updateFormatToolbarState();
     }
 
     if (metaOpen) {
@@ -474,7 +573,7 @@ function renderDocument() {
                     </div>
                 `;
             } else if (item.type === "prose") {
-                html += `<div class="hw-row-main"><textarea class="hw-input hw-prose-input" rows="1" spellcheck="true" placeholder="Write action or beat prose...">${escapeHtml(item.text)}</textarea></div>`;
+                html += `<div class="hw-row-main"><div class="hw-input hw-rich-input hw-prose-input" contenteditable="true" spellcheck="true" data-placeholder="Write action or beat prose...">${markdownToEditorHtml(item.text)}</div></div>`;
             } else {
                 const spkColor = getSpeakerColor(item.speaker);
                 html += `
@@ -482,7 +581,7 @@ function renderDocument() {
                         <button type="button" class="hw-speaker-btn" style="color:${spkColor}" title="Click to switch speaker">${escapeHtml(formatSpeakerDisplay(item.speaker))}</button>
                     </div>
                     <div class="hw-row-main">
-                        <textarea class="hw-input hw-dialogue-input" rows="1" spellcheck="true" placeholder="Dialogue line...">${escapeHtml(item.text)}</textarea>
+                        <div class="hw-input hw-rich-input hw-dialogue-input" contenteditable="true" spellcheck="true" data-placeholder="Dialogue line...">${markdownToEditorHtml(item.text)}</div>
                     </div>
                 `;
             }
@@ -693,18 +792,18 @@ function selectItem(kIdx, iIdx, focusTextarea = false, caretAtEnd = false) {
         const $row = $docEl.find(`.hw-row[data-kidx="${kIdx}"][data-iidx="${iIdx}"]`);
         $row.addClass("is-selected");
         if (focusTextarea) {
-            const ta = $row.find("textarea.hw-input, .hw-quest-title")[0];
+            const ta = $row.find(".hw-input, .hw-quest-title")[0];
             if (ta) {
                 ta.scrollIntoView({ block: "nearest" });
                 ta.focus();
-                if (caretAtEnd && typeof ta.setSelectionRange === "function") {
-                    const len = ta.value.length;
-                    ta.setSelectionRange(len, len);
+                if (caretAtEnd) {
+                    placeCaretAtEnd(ta);
                 }
             }
         }
     }
     renderInspector();
+    updateFormatToolbarState();
 }
 
 function selectChoice(kIdx, cIdx) {
@@ -739,7 +838,7 @@ function addSection(baseName, focusNewLine = true) {
     commitNow();
     if (focusNewLine && $docEl) {
         const $sec = $docEl.find(`.hw-section[data-kidx="${kIdx}"]`);
-        const ta = $sec.find("textarea.hw-input")[0];
+        const ta = $sec.find(".hw-input")[0];
         if (ta) {
             ta.scrollIntoView({ behavior: "smooth", block: "center" });
             ta.focus();
@@ -845,7 +944,7 @@ function buildDragGhostLabel(drag) {
     }
     const item = knot.items[drag.fromIIdx];
     if (!item) return "";
-    const raw = (item.text || "").trim();
+    const raw = stripMarkdown(item.text || "").trim();
     const snippet = raw.length > 44 ? raw.slice(0, 44) + "…" : raw;
     if (item.type === "slug") return `[${serializeSlugInner(item.text) || "SCENE HEADING"}]`;
     if (item.type === "quest") {
@@ -1033,6 +1132,16 @@ function mountWriter($parent) {
                 <button type="button" class="hw-insert-btn" data-add="choice" title="Insert choice below active cursor">+ choice</button>
                 <div class="hw-insert-sep"></div>
                 <button type="button" class="hw-insert-btn hw-insert-sec" data-add="section" title="Insert new section below current section">+ section</button>
+                <div class="hw-fmt-group">
+                    <button type="button" class="hw-fmt-btn" data-fmt="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+                    <button type="button" class="hw-fmt-btn" data-fmt="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+                    <button type="button" class="hw-fmt-btn" data-fmt="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+                    <button type="button" class="hw-fmt-btn" data-fmt="strikeThrough" title="Strikethrough (Ctrl+Shift+X)"><s>S</s></button>
+                    <div class="hw-insert-sep"></div>
+                    <button type="button" class="hw-fmt-btn" data-fmt="insertUnorderedList" title="Bullet list (Ctrl+Shift+8)">•</button>
+                    <button type="button" class="hw-fmt-btn" data-fmt="insertOrderedList" title="Numbered list (Ctrl+Shift+7)">1.</button>
+                    <button type="button" class="hw-fmt-btn hw-fmt-clear" data-fmt="removeFormat" title="Clear formatting (Ctrl+\\)">Tx</button>
+                </div>
             </div>
             <div class="hw-scroll">
                 <div class="hw-doc"></div>
@@ -1057,8 +1166,13 @@ function mountWriter($parent) {
         renderTopbarAndMeta();
     });
 
-    $insertBar.on("mousedown", ".hw-insert-btn", function (e) {
+    $insertBar.on("mousedown", ".hw-insert-btn, .hw-fmt-btn", function (e) {
         e.preventDefault();
+    });
+    $insertBar.on("click", ".hw-fmt-btn", function () {
+        if (!currentDoc) return;
+        const cmd = $(this).attr("data-fmt");
+        if (cmd) applyFormatCommand(cmd);
     });
     $insertBar.on("click", ".hw-insert-btn", function () {
         if (!currentDoc) return;
@@ -1254,12 +1368,119 @@ function mountWriter($parent) {
         }
     });
 
-    $docEl.on("focus", ".hw-row textarea.hw-input", function () {
+    function syncRichInputElement(el) {
+        if (!currentDoc || !el) return;
+        const $row = $(el).closest(".hw-row");
+        const kIdx = parseInt($row.attr("data-kidx"), 10);
+        const iIdx = parseInt($row.attr("data-iidx"), 10);
+        const knot = currentDoc.knots[kIdx];
+        const item = knot && knot.items[iIdx];
+        if (!item) return;
+
+        if (isRichInputEmpty(el) && !el.querySelector("ul, ol")) {
+            if (el.innerHTML !== "") el.innerHTML = "";
+        }
+
+        item.text = editorElementToMarkdown(el);
+        const $durInput = $inspector.find("input[data-kv='dur']");
+        if ($durInput.length && selection && selection.kind === "item" && selection.kIdx === kIdx && selection.iIdx === iIdx) {
+            $durInput.attr("placeholder", `${estimateDuration(item.text)}s`);
+        }
+        updateFormatToolbarState();
+        scheduleCommit();
+    }
+
+    function applyFormatCommand(cmd) {
+        const el = getActiveRichElement();
+        if (!el) return;
+        if (document.activeElement !== el) {
+            el.focus();
+            placeCaretAtEnd(el);
+        }
+
+        if (cmd === "removeFormat") {
+            try {
+                if (document.queryCommandState("insertUnorderedList")) {
+                    document.execCommand("insertUnorderedList", false, null);
+                }
+                if (document.queryCommandState("insertOrderedList")) {
+                    document.execCommand("insertOrderedList", false, null);
+                }
+                document.execCommand("removeFormat", false, null);
+                if (document.queryCommandState("strikeThrough")) {
+                    document.execCommand("strikeThrough", false, null);
+                }
+            } catch (_) {}
+        } else {
+            try {
+                document.execCommand(cmd, false, null);
+            } catch (_) {}
+        }
+
+        syncRichInputElement(el);
+    }
+
+    function tryAutoConvertMarkdownList(el) {
+        if (!el || getCaretListItem(el)) return false;
+        const sel = window.getSelection();
+        if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+        const anchor = sel.anchorNode;
+        if (!anchor || anchor.nodeType !== 3) return false;
+        const offset = sel.anchorOffset;
+        const before = (anchor.nodeValue || "").slice(0, offset);
+        let listCmd = null;
+        let prefixLen = 0;
+        if (/^(?:-|\*)\s$/.test(before) && anchor.nodeValue.length === offset) {
+            listCmd = "insertUnorderedList";
+            prefixLen = 2;
+        } else if (/^1\.\s$/.test(before) && anchor.nodeValue.length === offset) {
+            listCmd = "insertOrderedList";
+            prefixLen = 3;
+        }
+        if (!listCmd) return false;
+
+        // ensure this text node is at the start of its block
+        let prev = anchor.previousSibling;
+        while (prev) {
+            if ((prev.textContent || "").length > 0) return false;
+            prev = prev.previousSibling;
+        }
+
+        const r = document.createRange();
+        r.setStart(anchor, 0);
+        r.setEnd(anchor, prefixLen);
+        sel.removeAllRanges();
+        sel.addRange(r);
+        document.execCommand("delete", false, null);
+        document.execCommand(listCmd, false, null);
+        return true;
+    }
+
+    $(document).on("selectionchange.hwFmt", function () {
+        updateFormatToolbarState();
+    });
+
+    $docEl.on("focus", ".hw-row .hw-input", function () {
         const $row = $(this).closest(".hw-row");
         const kIdx = parseInt($row.attr("data-kidx"), 10);
         const iIdx = parseInt($row.attr("data-iidx"), 10);
         if (!selection || selection.kind !== "item" || selection.kIdx !== kIdx || selection.iIdx !== iIdx) {
             selectItem(kIdx, iIdx, false);
+        } else {
+            updateFormatToolbarState();
+        }
+    });
+
+    $docEl.on("blur", ".hw-row .hw-rich-input", function () {
+        setTimeout(updateFormatToolbarState, 0);
+    });
+
+    $docEl.on("paste", ".hw-row .hw-rich-input", function (e) {
+        e.preventDefault();
+        const cd = (e.originalEvent && e.originalEvent.clipboardData) || window.clipboardData;
+        const plain = cd ? cd.getData("text/plain") : "";
+        if (plain) {
+            document.execCommand("insertText", false, plain);
         }
     });
 
@@ -1293,8 +1514,13 @@ function mountWriter($parent) {
         scheduleCommit();
     });
 
-    $docEl.on("input", ".hw-row textarea.hw-input", function () {
+    $docEl.on("input", ".hw-row .hw-input", function () {
         if (!currentDoc) return;
+        if (this.isContentEditable) {
+            tryAutoConvertMarkdownList(this);
+            syncRichInputElement(this);
+            return;
+        }
         const $row = $(this).closest(".hw-row");
         const kIdx = parseInt($row.attr("data-kidx"), 10);
         const iIdx = parseInt($row.attr("data-iidx"), 10);
@@ -1346,7 +1572,7 @@ function mountWriter($parent) {
         item.text = questToText(title, objs);
     }
 
-    $docEl.on("keydown", ".hw-row textarea.hw-input", function (e) {
+    $docEl.on("keydown", ".hw-row .hw-input", function (e) {
         if (!currentDoc) return;
         const $row = $(this).closest(".hw-row");
         const kIdx = parseInt($row.attr("data-kidx"), 10);
@@ -1354,6 +1580,48 @@ function mountWriter($parent) {
         const knot = currentDoc.knots[kIdx];
         const item = knot && knot.items[iIdx];
         if (!knot || !item) return;
+
+        const isRich = Boolean(this.isContentEditable);
+        const mod = e.ctrlKey || e.metaKey;
+
+        if (isRich && mod && !e.altKey) {
+            const keyLower = (e.key || "").toLowerCase();
+            if (!e.shiftKey && keyLower === "b") {
+                e.preventDefault();
+                applyFormatCommand("bold");
+                return;
+            }
+            if (!e.shiftKey && keyLower === "i") {
+                e.preventDefault();
+                applyFormatCommand("italic");
+                return;
+            }
+            if (!e.shiftKey && keyLower === "u") {
+                e.preventDefault();
+                applyFormatCommand("underline");
+                return;
+            }
+            if (e.shiftKey && keyLower === "x") {
+                e.preventDefault();
+                applyFormatCommand("strikeThrough");
+                return;
+            }
+            if (e.shiftKey && (keyLower === "8" || e.code === "Digit8")) {
+                e.preventDefault();
+                applyFormatCommand("insertUnorderedList");
+                return;
+            }
+            if (e.shiftKey && (keyLower === "7" || e.code === "Digit7")) {
+                e.preventDefault();
+                applyFormatCommand("insertOrderedList");
+                return;
+            }
+            if (!e.shiftKey && (e.key === "\\" || e.code === "Backslash")) {
+                e.preventDefault();
+                applyFormatCommand("removeFormat");
+                return;
+            }
+        }
 
         if (e.key === "Enter" && e.shiftKey && item.type === "slug") {
             // cap scene headings to 2 lines
@@ -1363,13 +1631,46 @@ function mountWriter($parent) {
             return;
         }
 
+        if (isRich && e.key === "Enter" && !e.shiftKey) {
+            const li = getCaretListItem(this);
+            if (li) {
+                const liEmpty = (li.textContent || "").replace(/\u200B/g, "").trim() === "";
+                if (liEmpty) {
+                    e.preventDefault();
+                    const parentList = li.parentNode;
+                    const listCmd = parentList && parentList.tagName.toUpperCase() === "OL"
+                        ? "insertOrderedList"
+                        : "insertUnorderedList";
+                    document.execCommand(listCmd, false, null);
+                    syncRichInputElement(this);
+                }
+                return;
+            }
+        }
+
         if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             insertNewBeatAfter(knot, kIdx, iIdx, item);
             return;
         }
 
-        if (e.key === "Backspace" && $(this).val() === "" && knot.items.length > 1) {
+        const fieldIsEmpty = isRich ? isRichInputEmpty(this) : $(this).val() === "";
+
+        if (isRich && e.key === "Backspace") {
+            const li = getCaretListItem(this);
+            if (li && (li.textContent || "").replace(/\u200B/g, "").trim() === "" && !li.previousElementSibling) {
+                e.preventDefault();
+                const parentList = li.parentNode;
+                const listCmd = parentList && parentList.tagName.toUpperCase() === "OL"
+                    ? "insertOrderedList"
+                    : "insertUnorderedList";
+                document.execCommand(listCmd, false, null);
+                syncRichInputElement(this);
+                return;
+            }
+        }
+
+        if (e.key === "Backspace" && fieldIsEmpty && knot.items.length > 1) {
             e.preventDefault();
             knot.items.splice(iIdx, 1);
             let prevIdx = iIdx - 1;
@@ -1382,7 +1683,7 @@ function mountWriter($parent) {
             return;
         }
 
-        if (e.key === "Tab" && !e.shiftKey && $(this).val() === "" && (item.type === "dialogue" || item.type === "prose")) {
+        if (e.key === "Tab" && !e.shiftKey && fieldIsEmpty && (item.type === "dialogue" || item.type === "prose")) {
             e.preventDefault();
             if (item.type === "dialogue") {
                 item.type = "prose";
@@ -1795,6 +2096,7 @@ function highlightPlayingLine(knotName, item) {
             const byId = targetId && itId && targetId === itId;
             const byText = needle && (
                 (it.text || "").trim() === needle ||
+                (it.text || "").split(/\r?\n/).some(l => l.trim() === needle) ||
                 (it.type === "slug" && serializeSlugInner(it.text) === needle) ||
                 (it.type === "quest" && serializeQuestInner(it.text, it.questStatus) === needle)
             );
